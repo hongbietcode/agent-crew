@@ -1,0 +1,7 @@
+allowBuilds:
+  esbuild: true
+  workerd: true
+  core-js: false
+  es5-ext: false
+minimumReleaseAgeExclude:
+  - '@cloudflare/vite-plugin@1.72.2'

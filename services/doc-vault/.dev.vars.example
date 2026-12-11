@@ -1,0 +1,7 @@
+# Copy to .dev.vars (never commit it). Local values for `pnpm dev`.
+APP_ORIGIN=http://app.localhost:5173
+CONTENT_ORIGIN=http://content.localhost:5173
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+CONTENT_SIGNING_KEY=change-me-to-32-random-bytes
+UPLOAD_ALLOWLIST=you@example.com

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book</title>
+    <link rel="stylesheet" href="/src/viewer/viewer.css" />
+  </head>
+  <body class="reader">
+    <nav class="reader-bar">
+      <button id="prev" type="button" aria-label="Previous page">‹</button>
+      <span id="where" aria-live="polite"></span>
+      <button id="next" type="button" aria-label="Next page">›</button>
+    </nav>
+    <div id="book"></div>
+    <script type="module" src="/src/viewer/epub.ts"></script>
+  </body>
+</html>

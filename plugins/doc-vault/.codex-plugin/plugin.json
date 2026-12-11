@@ -1,0 +1,25 @@
+{
+  "name": "doc-vault",
+  "version": "0.1.0",
+  "description": "Publish files to a doc-vault service, keep immutable versions, and share them from Codex.",
+  "author": {
+    "name": "Local developer"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Doc Vault",
+    "shortDescription": "Publish, version and share files in doc-vault.",
+    "longDescription": "Upload reports, plans, pages and ebooks to your doc-vault service, add new versions, restore old ones, and share an artifact by link or email.",
+    "developerName": "Local developer",
+    "category": "Productivity",
+    "capabilities": [
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Publish report.html to doc-vault.",
+      "Upload this file as a new version of my artifact.",
+      "List my doc-vault artifacts."
+    ]
+  },
+  "license": "MIT"
+}

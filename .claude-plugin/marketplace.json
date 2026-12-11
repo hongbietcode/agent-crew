@@ -20,6 +20,19 @@
         "codex",
         "opencode"
       ]
+    },
+    {
+      "name": "doc-vault",
+      "description": "Publish files to a doc-vault service, keep immutable versions, and share them.",
+      "source": "./plugins/doc-vault",
+      "category": "productivity",
+      "tags": [
+        "files",
+        "artifacts",
+        "versions",
+        "sharing",
+        "cloudflare"
+      ]
     }
   ]
 }

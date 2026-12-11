@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "doc-vault",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "doc-vault",
+      "database_id": "e4624596-df31-42e5-90a8-663c74d20746",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "doc-vault-files" }],
+  "routes": [
+    { "pattern": "vault.huutri.dev", "custom_domain": true },
+    { "pattern": "vault-content.huutri.dev", "custom_domain": true }
+  ],
+  // Production origins. Local dev overrides them in .dev.vars.
+  // UPLOAD_ALLOWLIST, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and CONTENT_SIGNING_KEY are secrets.
+  "vars": {
+    "APP_ORIGIN": "https://vault.huutri.dev",
+    "CONTENT_ORIGIN": "https://vault-content.huutri.dev",
+    "MAX_UPLOAD_BYTES": "104857600"
+  }
+}

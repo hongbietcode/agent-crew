@@ -1,0 +1,9 @@
+{
+  "name": "doc-vault",
+  "version": "0.1.0",
+  "description": "Publish files to a doc-vault service, keep immutable versions, and share them from Claude Code.",
+  "author": {
+    "name": "Local developer"
+  },
+  "license": "MIT"
+}

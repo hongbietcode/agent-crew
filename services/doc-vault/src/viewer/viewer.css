@@ -1,0 +1,15 @@
+:root { color-scheme: light; font-family: Georgia, "Iowan Old Style", serif; color: #1f1d1a; background: #fbfaf7; }
+body { margin: 0; }
+body.error { font-family: system-ui, sans-serif; padding: 2rem; color: #8a2b1f; }
+.markdown { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.5rem 4rem; line-height: 1.65; font-size: 1.0625rem; }
+.markdown h1, .markdown h2, .markdown h3 { font-family: system-ui, sans-serif; line-height: 1.25; margin: 2rem 0 0.75rem; }
+.markdown pre { background: #f1eee7; padding: 1rem; overflow-x: auto; border-radius: 6px; font-size: 0.875rem; }
+.markdown code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
+.markdown img { max-width: 100%; }
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td { border: 1px solid #ddd6c8; padding: 0.4rem 0.6rem; }
+.markdown blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid #ddd6c8; color: #5c574e; }
+.reader { height: 100vh; display: flex; flex-direction: column; }
+.reader-bar { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 0.5rem; font-family: system-ui, sans-serif; font-size: 0.875rem; border-bottom: 1px solid #e7e2d8; }
+.reader-bar button { font-size: 1.25rem; width: 2.25rem; height: 2.25rem; border: 1px solid #ddd6c8; border-radius: 6px; background: white; cursor: pointer; }
+#book { flex: 1; min-height: 0; }
