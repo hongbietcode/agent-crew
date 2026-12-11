@@ -60,14 +60,14 @@ export function UploadZone({ path, label, withNote, onUploaded }: {
         onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
         onDrop={(event) => { event.preventDefault(); dragDepth.current = 0; setDragging(false); void send(event.dataTransfer.files); }}
       >
-        <input ref={input} id={fieldId} type="file" className="sr-only" accept={ACCEPTED.join(",")} aria-label={label} aria-describedby={`${fieldId}-hint${error ? ` ${fieldId}-error` : ""}`} disabled={progress !== null} onChange={(event) => void send(event.target.files)} />
+        <input ref={input} id={fieldId} type="file" className="upload-input" accept={ACCEPTED.join(",")} aria-label={label} aria-describedby={`${fieldId}-hint${error ? ` ${fieldId}-error` : ""}`} disabled={progress !== null} onChange={(event) => void send(event.target.files)} />
         <span className="upload-symbol"><Icon name="upload" /></span>
         {progress === null ? <>
           <span className="upload-copy"><span className="upload-title">{dragging ? "Drop it here. We’ll keep it safe." : label}</span><span id={`${fieldId}-hint`} className="upload-hint">Drop a file here, or browse to choose.<br />EPUB, PDF, HTML, MD, TXT & images<span className="upload-limit">Up to 100 MB</span></span></span>
           <span className="btn-primary" aria-hidden="true">{withNote ? "Choose version" : "Browse files"}<Icon name="plus" /></span>
         </> : <span className="upload-progress" role="status" aria-live="polite"><span className="upload-progress-header"><span>{progress === 1 ? "Finishing up…" : "Uploading your file…"}</span><span>{Math.round(progress * 100)}%</span></span><span className="upload-selected">{filename}</span><progress aria-label="Upload progress" value={progress} max={1} /><span id={`${fieldId}-hint`} className="upload-hint">{progress === 1 ? "Saving the file and its version history." : "Keep this page open while your file uploads."}</span></span>}
       </label>
-      {error && <div id={`${fieldId}-error`}><ErrorNote error={error} /></div>}
+      {error && <div id={`${fieldId}-error`} className="upload-error"><ErrorNote error={error} /></div>}
     </div>
   );
 }

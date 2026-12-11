@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { api, type Me } from "../api";
+import { formatBytes } from "../format";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
 
 export function Brand() {
   return <Link to="/" className="brand" aria-label="doc-vault home"><span className="brand-symbol"><Icon name="vault" /></span><span>doc<span className="brand-dot">·</span>vault</span></Link>;
+}
+
+function StorageMeter({ usedBytes, quotaBytes }: { usedBytes: number; quotaBytes: number }) {
+  const percent = Math.min(100, Math.round((usedBytes / quotaBytes) * 100));
+  const level = percent >= 90 ? " is-full" : percent >= 75 ? " is-high" : "";
+  return (
+    <div className={`storage-meter${level}`}>
+      <div className="storage-meter-label"><span><Icon name="vault" />Storage</span><span>{percent}%</span></div>
+      <div className="storage-meter-track" role="meter" aria-label="Storage used" aria-valuemin={0} aria-valuemax={quotaBytes} aria-valuenow={usedBytes} aria-valuetext={`${formatBytes(usedBytes)} of ${formatBytes(quotaBytes)} used`}><span style={{ width: `${Math.max(percent, usedBytes > 0 ? 2 : 0)}%` }} /></div>
+      <p>{formatBytes(usedBytes)} of {formatBytes(quotaBytes)} used</p>
+    </div>
+  );
 }
 
 export function Layout({ me, children }: { me: Me | null; children: ReactNode }) {
@@ -39,7 +52,7 @@ export function Layout({ me, children }: { me: Me | null; children: ReactNode })
             {me.canUpload && <Link className={`nav-link nav-settings${settings ? " is-active" : ""}`} aria-current={settings ? "page" : undefined} to="/settings/tokens"><Icon name="key" />API tokens</Link>}
           </> : <div className="public-nav-note"><Icon name="globe" /><span>A shared document.<br />Ready to read.</span></div>}
         </nav>
-        <div className="sidebar-note"><Icon name="lock" /><p>Your files, on your terms.<span>Private until you share them.</span></p></div>
+        {me?.canUpload && me.storage ? <StorageMeter {...me.storage} /> : <div className="sidebar-note"><Icon name="lock" /><p>Your files, on your terms.<span>Private until you share them.</span></p></div>}
         <div className="sidebar-footer">
           {me ? <details className="account-menu" ref={account} onKeyDown={(event) => {
             if (event.key === "Escape" && account.current?.open) {

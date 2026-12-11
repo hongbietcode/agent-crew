@@ -3,6 +3,7 @@ export interface Me {
   name: string;
   picture: string;
   canUpload: boolean;
+  storage?: { usedBytes: number; quotaBytes: number };
 }
 
 export interface Artifact {

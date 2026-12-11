@@ -33,6 +33,7 @@ export function HomePage({ me }: { me: Me }) {
       </header>
       {me.canUpload && !shared && <UploadZone path="/api/artifacts" label="Upload a new file" onUploaded={({ artifact }) => {
         void queryClient.invalidateQueries({ queryKey: ["artifacts"] });
+        void queryClient.invalidateQueries({ queryKey: ["me"] });
         navigate(`/a/${artifact.id}`);
       }} />}
       <section className="library" aria-labelledby="library-title">

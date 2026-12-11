@@ -1,47 +1,37 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../api";
-import { ErrorNote } from "../components/Layout";
+import { Icon } from "../components/Icon";
+import { ErrorNote, PageLoading } from "../components/Layout";
 import { VersionList } from "../components/VersionList";
 import { Viewer } from "../components/Viewer";
+import { formatBytes } from "../format";
 
-/** Read-only view through a public link; works without signing in. */
+/** A public link remains fully readable without signing in. */
 export function PublicPage() {
   const slug = useParams().slug!;
   const view = useQuery({ queryKey: ["public", slug], queryFn: () => api.publicView(slug) });
   const [selected, setSelected] = useState<number | null>(null);
-  if (view.error) return <ErrorNote error={view.error} />;
-  if (!view.data) return <div className="h-96 animate-pulse rounded-lg bg-panel" />;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => { document.title = `${view.data?.artifact.title ?? "Shared document"} · doc-vault`; }, [view.data?.artifact.title]);
+  if (view.error) return <><header className="page-header"><div><p className="eyebrow">Shared document</p><h1>This file isn’t available.</h1><p className="page-description">Its owner may have removed the file or turned off the public link.</p></div></header><ErrorNote error={view.error} onRetry={() => void view.refetch()} /></>;
+  if (!view.data) return <PageLoading detail />;
   const { artifact, versions } = view.data;
-  const shown = selected ?? artifact.currentVersion;
-  const version = versions.find((v) => v.number === shown) ?? versions[0];
-  return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <section className="min-w-0 space-y-3">
-        <div>
-          <h1 className="truncate font-serif text-2xl">{artifact.title}</h1>
-          <p className="text-sm text-muted">
-            <span className="badge mr-2">{version.format}</span>
-            {version.filename} · version {shown} of {artifact.versionCount} · shared by {artifact.ownerEmail}
-          </p>
-        </div>
-        <Viewer
-          queryKey={["public-content", slug, version.id]}
-          load={() => api.publicContentUrl(slug, shown)}
-          format={version.format}
-          title={`${artifact.title}, version ${shown}`}
-        />
-      </section>
-      <aside>
-        <VersionList
-          versions={versions}
-          current={artifact.currentVersion}
-          selected={shown}
-          onSelect={setSelected}
-          onDownload={async (n) => location.assign((await api.publicContentUrl(slug, n, true)).url)}
-        />
-      </aside>
-    </div>
-  );
+  const version = versions.find((item) => item.number === (selected ?? artifact.currentVersion)) ?? versions.find((item) => item.number === artifact.currentVersion) ?? versions[0];
+  if (!version) return <ErrorNote error={new Error("No versions are available for this file.")} onRetry={() => void view.refetch()} />;
+  async function download(number: number) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try { location.assign((await api.publicContentUrl(slug, number, true)).url); }
+    catch (cause) { setError(cause); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <header className="page-header artifact-header"><div className="artifact-heading"><p className="eyebrow">Shared with a link</p><h1>{artifact.title}</h1><div className="artifact-metadata"><span className="badge badge-format">{version.format}</span><span>{formatBytes(version.size)}</span><span>Version {version.number}{version.number === artifact.currentVersion ? " · Current" : " · Earlier version"}</span></div><p className="page-description">Shared by {artifact.ownerEmail}</p></div><div className="artifact-actions"><button type="button" className="btn-primary" disabled={busy} onClick={() => void download(version.number)}><Icon name="download" />{busy ? "Preparing…" : "Download"}</button></div></header>
+    <ErrorNote error={error} />
+    <div className="document-grid"><section className="document-main" aria-label="Document preview"><Viewer queryKey={["public-content", slug, version.id]} load={() => api.publicContentUrl(slug, version.number)} format={version.format} title={`${artifact.title}, version ${version.number}`} /><p className="viewer-footnote">{version.filename}</p></section><aside className="document-sidebar" aria-label="File versions"><VersionList versions={versions} current={artifact.currentVersion} selected={version.number} onSelect={setSelected} onDownload={(number) => void download(number)} busy={busy} /><p className="share-readonly"><Icon name="globe" /><span>This public link gives you read-only access to every version. No account needed.</span></p></aside></div>
+  </>;
 }
