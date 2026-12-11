@@ -17,6 +17,8 @@ export default defineConfig({
                 CONTENT_ORIGIN: "https://content.test",
                 UPLOAD_ALLOWLIST: "owner@example.com,@uploaders.test",
                 MAX_UPLOAD_BYTES: "10485760",
+                USER_QUOTA_BYTES: "8388608",
+                TOTAL_QUOTA_BYTES: "67108864",
                 GOOGLE_CLIENT_ID: "client-id",
                 GOOGLE_CLIENT_SECRET: "client-secret",
                 CONTENT_SIGNING_KEY: "test-signing-key",

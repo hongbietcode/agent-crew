@@ -14,6 +14,7 @@ import {
   serializeArtifact,
   serializeVersion,
 } from "./model";
+import { assertQuota } from "./quota";
 import { copyObject, decodeHeader, deleteObjects, storeUpload, type StoredFile } from "./storage";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -22,6 +23,9 @@ const objectKey = (artifactId: string, versionId: string) => `a/${artifactId}/v/
 function maxBytes(env: Env) {
   return Number(env.MAX_UPLOAD_BYTES) || 100 * 1024 * 1024;
 }
+
+/** storeUpload enforces that the body matches Content-Length, so the quota can trust it. */
+const declaredLength = (req: Request) => Number(req.headers.get("content-length")) || 0;
 
 function versionNumber(value: string): number {
   const n = Number(value);
@@ -68,6 +72,7 @@ async function insertVersion(env: Env, artifactId: string, versionId: string, fi
 async function addVersion(env: Env, req: Request, row: ArtifactRow, user: User, note: string) {
   const versionId = newId();
   const key = objectKey(row.id, versionId);
+  await assertQuota(env, user.id, declaredLength(req));
   const file = await storeUpload(req, env.FILES, key, maxBytes(env));
   try {
     await insertVersion(env, row.id, versionId, file, key, note, user.id);
@@ -98,6 +103,7 @@ export const artifactRoutes = new Hono<AppContext>()
     const artifactId = newId();
     const versionId = newId();
     const key = objectKey(artifactId, versionId);
+    await assertQuota(c.env, user.id, declaredLength(c.req.raw));
     const file = await storeUpload(c.req.raw, c.env.FILES, key, maxBytes(c.env));
     const title = requestedTitle || file.filename;
     const t = now();
@@ -165,6 +171,7 @@ export const artifactRoutes = new Hono<AppContext>()
     const source = await getVersion(c.env, row.id, versionNumber(c.req.param("n")));
     const versionId = newId();
     const key = objectKey(row.id, versionId);
+    await assertQuota(c.env, user.id, source.size);
     await copyObject(c.env.FILES, source.r2_key, key);
     try {
       await insertVersion(c.env, row.id, versionId, source, key, `Restored from version ${source.number}`, user.id);

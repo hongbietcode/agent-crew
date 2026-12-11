@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { usageSummary } from "./artifacts/quota";
 import { artifactRoutes, publicRoutes } from "./artifacts/routes";
 import { canUpload } from "./auth/allowlist";
 import { loadActor, requireUploader, requireUser } from "./auth/middleware";
@@ -30,9 +31,10 @@ export const app = new Hono<AppContext>()
   .route("/auth", oauthRoutes)
   .route("/oauth", authorizeRoutes)
   .get("/api/health", (c) => c.json({ ok: true }))
-  .get("/api/me", (c) => {
+  .get("/api/me", async (c) => {
     const user = requireUser(c.get("user"));
     return c.json({
+      storage: await usageSummary(c.env, user.id),
       email: user.email,
       name: user.name,
       picture: user.picture,

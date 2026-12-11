@@ -9,6 +9,8 @@ export interface Env {
   CONTENT_ORIGIN: string;
   UPLOAD_ALLOWLIST: string;
   MAX_UPLOAD_BYTES: string;
+  USER_QUOTA_BYTES: string;
+  TOTAL_QUOTA_BYTES: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   CONTENT_SIGNING_KEY: string;

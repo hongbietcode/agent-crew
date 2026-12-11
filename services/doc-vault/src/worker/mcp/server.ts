@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { canUpload } from "../auth/allowlist";
 import { getVersion, loadForActor } from "../artifacts/model";
+import { usageSummary } from "../artifacts/quota";
 import type { Env, User } from "../env";
 import { callArtifactApi, loadUser } from "./internal-api";
 import { createUploadUrl, UPLOAD_URL_TTL_SECONDS } from "./uploads";
@@ -53,8 +54,14 @@ function buildServer(env: Env, ctx: ExecutionContext, user: User) {
 
   server.registerTool(
     "whoami",
-    { description: "Show the signed-in vault user and whether they can publish.", annotations: { readOnlyHint: true } },
-    async () => text({ email: user.email, name: user.name, canUpload: canUpload(env.UPLOAD_ALLOWLIST, user.email) }),
+    { description: "Show the signed-in vault user, whether they can publish, and their storage used and limit in bytes.", annotations: { readOnlyHint: true } },
+    async () =>
+      text({
+        email: user.email,
+        name: user.name,
+        canUpload: canUpload(env.UPLOAD_ALLOWLIST, user.email),
+        storage: await usageSummary(env, user.id),
+      }),
   );
 
   server.registerTool(
