@@ -7,6 +7,11 @@ the MCP server at `/mcp`; the `doc-vault` plugin in
 [`plugins/doc-vault`](../../plugins/doc-vault/skills/doc-vault/SKILL.md) wires it
 into Claude Code and Codex.
 
+The account menu supports up to four Google accounts per browser. Choose **Add
+account** to sign in with Google, then select a saved account to switch vaults.
+Switching applies to all vault tabs. **Sign out of this account** removes that
+session and opens the next signed-in account, or the login page if none remain.
+
 Connect an agent without the plugin:
 
 ```sh

@@ -2,7 +2,7 @@ import { Google, decodeIdToken, generateCodeVerifier, generateState } from "arct
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { AppContext, Env } from "../env";
-import { randomToken } from "../util";
+import { apiError, randomToken } from "../util";
 import { createSession, destroySession, upsertUser } from "./session";
 
 const OAUTH_COOKIE = "__Host-dv_oauth";
@@ -107,6 +107,9 @@ export const oauthRoutes = new Hono<AppContext>()
     return c.redirect(safeNext(flow.next, c.env.APP_ORIGIN), 302);
   })
   .post("/logout", async (c) => {
+    if (c.req.header("origin") !== c.env.APP_ORIGIN || c.get("authKind") === "token") {
+      throw apiError(403, "session_required", "Sign out from the vault in this browser.");
+    }
     await destroySession(c);
     return c.body(null, 204);
   });

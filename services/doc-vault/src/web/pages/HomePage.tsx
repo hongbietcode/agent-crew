@@ -1,61 +1,84 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api, type Me } from "../api";
+import { api, type Artifact, type Me } from "../api";
+import { Dialog } from "../components/Dialog";
 import { FileMark, Icon } from "../components/Icon";
 import { ErrorNote } from "../components/Layout";
 import { UploadZone } from "../components/UploadZone";
 import { formatBytes, formatDate } from "../format";
 
+function FileCard({ file, shared }: { file: Artifact; shared: boolean }) {
+  return <li className="min-w-0">
+    <Link to={`/a/${file.id}`} className="group block rounded-xl" title={file.title}>
+      <div aria-hidden="true" className={file.versionCount > 1 ? "file-cover has-versions" : "file-cover"}>
+        {file.versionCount > 1 && <div className="version-sheets"><i /><i /></div>}
+        <div className="paper-preview">
+          <div className="flex items-start justify-between"><FileMark format={file.format} small />
+            <Icon name={shared ? "people" : file.publicUrl ? "globe" : "lock"} className="cover-access" /></div>
+          <strong className="line-clamp-2">{file.title}</strong>
+          <div className="paper-lines"><i /><i /><i /></div>
+        </div>
+      </div>
+      <div className="mt-3 flex items-center gap-2"><strong className="min-w-0 flex-1 truncate font-semibold">{file.title}</strong><Icon name="chevron" className="size-4! text-muted" /></div>
+      <p className="mt-1 text-xs text-muted">{file.format.toUpperCase()} · {formatBytes(file.size)} · {file.versionCount} {file.versionCount === 1 ? "version" : "versions"}</p>
+      <p className="mt-1 truncate text-xs text-muted">{shared ? file.ownerEmail : file.publicUrl ? "Public link" : "Restricted access"} · <time dateTime={new Date(file.updatedAt).toISOString()}>{formatDate(file.updatedAt)}</time></p>
+    </Link>
+  </li>;
+}
+
 export function HomePage({ me }: { me: Me }) {
   const [params, setParams] = useSearchParams();
   const shared = !me.canUpload || params.get("view") === "shared";
   const search = params.get("q") ?? "";
+  const sort = params.get("sort") ?? "recent";
   const list = useQuery({ queryKey: ["artifacts", shared ? "shared" : "mine"], queryFn: () => api.list(shared) });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const items = (list.data?.artifacts ?? []).filter((item) => item.title.toLowerCase().includes(search.trim().toLowerCase()));
-  useEffect(() => { document.title = `${shared ? "Shared with me" : "My files"} · doc-vault`; }, [shared]);
+  const [uploading, setUploading] = useState(false);
+  const [thumbnailSize, setThumbnailSize] = useState(190);
+  const title = shared ? "Shared with me" : "My files";
+  const items = (list.data?.artifacts ?? []).filter((file) => file.title.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => sort === "name" ? a.title.localeCompare(b.title, undefined, { numeric: true }) : b.updatedAt - a.updatedAt);
+  useEffect(() => { document.title = `${title} · doc-vault`; }, [title]);
 
-  function updateSearch(value: string) {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set("q", value); else next.delete("q");
-      return next;
-    }, { replace: true });
+  function updateParam(key: string, value: string) {
+    // Read the current URL so rapid changes compose while React is rendering the next view.
+    const next = new URLSearchParams(window.location.search);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true });
   }
 
-  return (
-    <>
-      <header className="page-header">
-        <div><p className="eyebrow">Your workspace</p><h1>{shared ? "Shared with you." : "A home for your files."}</h1><p className="page-description">{shared ? "Good things are better together. Read the files people have invited you to." : "Keep what matters. Find every version. Share on your terms."}</p></div>
-        {!shared && <span className="page-header-aside"><Icon name="lock" />Private by default</span>}
-      </header>
-      {me.canUpload && !shared && <UploadZone path="/api/artifacts" label="Upload a new file" onUploaded={({ artifact }) => {
+  return <>
+    <header className="drive-heading">
+      <div className="flex items-center gap-3"><h1>{title}</h1>{list.data && <span className="count">{list.data.artifacts.length}</span>}</div>
+      <label className="thumbnail-size"><span aria-hidden="true">−</span><span className="sr-only">Thumbnail size</span>
+        <input type="range" min={146} max={280} step={1} value={thumbnailSize} onChange={event => setThumbnailSize(event.target.valueAsNumber)} /><span aria-hidden="true">+</span>
+      </label>
+    </header>
+    <div className="drive-toolbar">
+      <div className="sort-field"><label htmlFor="file-sort">Sort by</label>
+        <select id="file-sort" value={sort} onChange={e => updateParam("sort", e.target.value)}>
+          <option value="recent">Last updated</option><option value="name">Name</option>
+        </select>
+      </div>
+      <div className="search-field"><Icon name="search" /><input type="search" className="input" placeholder="Search files…" aria-label="Search titles" value={search} onChange={e => updateParam("q", e.target.value)} /></div>
+    </div>
+    <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
+    {list.isPending ? <div className="drive-grid" role="status" aria-label="Loading files">{[1, 2, 3].map(i => <div className="skeleton aspect-square" key={i} />)}</div>
+      : items.length ? <ul className="drive-grid" style={{ "--cover-width": `${thumbnailSize}px` } as CSSProperties} aria-label={title}>{items.map(file => <FileCard key={file.id} file={file} shared={shared} />)}</ul>
+      : !list.error && <section className="empty-state rounded-2xl border border-dashed border-line bg-panel/40">
+        <span className="folder-art" aria-hidden="true"><i /><b /></span>
+        <h2>{search ? "No matching files" : shared ? "No shared files yet" : "Your vault is empty"}</h2>
+        <p>{search ? `No files match “${search}”.` : shared ? "Files shared with your Google account will appear here." : "Upload a document, book, or image to start your library."}</p>
+        {search ? <button className="btn-secondary" onClick={() => updateParam("q", "")}>Clear search</button> : !shared && <button className="btn-secondary" onClick={() => updateParam("upload", "1")}><Icon name="plus" />Upload a file</button>}
+      </section>}
+    {me.canUpload && params.get("upload") === "1" && <Dialog title="Upload file" busy={uploading} onClose={() => updateParam("upload", "")}>
+      <UploadZone path="/api/artifacts" label="Choose a file" onBusyChange={setUploading} onUploaded={({ artifact }) => {
         void queryClient.invalidateQueries({ queryKey: ["artifacts"] });
         void queryClient.invalidateQueries({ queryKey: ["me"] });
-        navigate(`/a/${artifact.id}`);
-      }} />}
-      <section className="library" aria-labelledby="library-title">
-        <div className="library-toolbar">
-          <div className="section-heading"><h2 id="library-title">{shared ? "Shared files" : "Your library"}</h2>{list.data && <span className="count" aria-label={`${items.length} files`}>{items.length}</span>}</div>
-          <div className="search-field"><Icon name="search" /><input className="input" type="search" placeholder="Search your files…" aria-label="Search titles" value={search} onChange={(event) => updateSearch(event.target.value)} /></div>
-        </div>
-        <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
-        {list.isPending ? <div className="skeleton-list" role="status"><span className="sr-only">Loading files…</span>{[0, 1, 2].map((row) => <div key={row} className="skeleton skeleton-row" />)}</div> : !list.error && <div className="file-list">
-          {items.length > 0 ? <>
-            <div className="file-list-head" aria-hidden="true"><span>Name</span><span>Access</span><span className="file-updated">Last updated</span><span /></div>
-            <ul aria-label={shared ? "Shared files" : "Your files"}>{items.map((artifact) => <li key={artifact.id}>
-              <Link to={`/a/${artifact.id}`} className="file-row">
-                <span className="file-main"><FileMark format={artifact.format} /><span className="file-information"><span className="file-title" title={artifact.title}>{artifact.title}</span><span className="file-meta"><span>{artifact.format.toUpperCase()}</span><span className="meta-divider">·</span><span>{formatBytes(artifact.size)}</span><span className="meta-divider">·</span><span>{artifact.versionCount} version{artifact.versionCount === 1 ? "" : "s"}</span></span>{shared && <span className="file-owner" title={artifact.ownerEmail}>From {artifact.ownerEmail}</span>}</span></span>
-                <span className={`status-label${artifact.publicUrl ? " is-public" : ""}`} title={shared ? "Shared with you" : artifact.publicUrl ? "Anyone with the link" : "Private or invited people"}><Icon name={shared ? "people" : artifact.publicUrl ? "globe" : "lock"} /><span>{shared ? "Shared" : artifact.publicUrl ? "Public link" : "Private"}</span></span>
-                <time className="file-updated" dateTime={new Date(artifact.updatedAt).toISOString()}>{formatDate(artifact.updatedAt)}</time><Icon name="chevron" />
-              </Link>
-            </li>)}</ul>
-          </> : <div className="empty-state"><span className="empty-symbol"><Icon name={search ? "search" : shared ? "people" : "library"} /></span><h2>{search ? "Nothing by that name." : shared ? "A little quiet here." : "Your library starts here."}</h2><p>{search ? `No files match “${search}”. Try a different title.` : shared ? "Files shared with your Google account will appear here, ready to read." : "Drop your first file above. Documents, books, images, and every version after."}</p>{search && <button className="btn-secondary" type="button" onClick={() => updateSearch("")}>Clear search</button>}</div>}
-        </div>}
-        {!shared && <p className="library-footnote"><Icon name="history" />New versions stay with the original file.</p>}
-      </section>
-    </>
-  );
+        navigate(`/a/${artifact.id}`, { replace: true });
+      }} />
+    </Dialog>}
+  </>;
 }

@@ -33,7 +33,7 @@ function page(title: string, body: string, headers = new Headers(), status = 200
   return new Response(html, { status, headers });
 }
 
-function consentPage(details: ConsentDescription, handle: string, email: string, headers: Headers) {
+function consentPage(details: ConsentDescription, handle: string, user: { id: string; email: string }, headers: Headers) {
   const name = escape(details.clientName);
   const origin = details.clientDomain
     ? `Published by <strong>${escape(details.clientDomain)}</strong>.`
@@ -46,8 +46,9 @@ function consentPage(details: ConsentDescription, handle: string, email: string,
     `<h1>Allow ${name} to use your vault?</h1>
 <p>${origin} Access will be sent to <strong>${escape(details.redirectHost)}</strong>.</p>
 ${loopback}
-<p>It will act as <strong>${escape(email)}</strong>: list, read, publish, share and delete your files.</p>
+<p>It will act as <strong>${escape(user.email)}</strong>: list, read, publish, share and delete your files.</p>
 <form method="post">
+  <input type="hidden" name="account" value="${escape(user.id)}">
   <input type="hidden" name="handle" value="${escape(handle)}">
   <div class="actions"><button name="decision" value="approve">Allow</button><button name="decision" value="deny">Deny</button></div>
 </form>`,
@@ -83,7 +84,7 @@ export const authorizeRoutes = new Hono<AppContext>()
       const request = await oauth.parseAuthRequest(c.req.raw);
       const details = await oauth.describeConsent(request);
       const consent = await oauth.beginConsent(request);
-      return consentPage(details, consent.handle, user.email, consent.headers);
+      return consentPage(details, consent.handle, user, consent.headers);
     });
   })
   .post("/authorize", async (c) => {
@@ -97,6 +98,7 @@ export const authorizeRoutes = new Hono<AppContext>()
         const denied = await oauth.denyConsent(c.req.raw, handle);
         return new Response(null, { status: 302, headers: denied.headers });
       }
+      if (form.get("account") !== user.id) return errorPage("The signed-in account changed. Review the request again.");
       const approved = await oauth.approveConsent(c.req.raw, handle, { scope: [VAULT_SCOPE] });
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request,

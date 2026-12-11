@@ -61,7 +61,7 @@ async function accessTokenFor(user: TestUser) {
   const approve = await call("/oauth/authorize", {
     method: "POST",
     headers: { cookie: `${user.cookie}; ${consentCookie}`, origin: APP, "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ handle, decision: "approve" }),
+    body: new URLSearchParams({ handle, account: /name="account" value="([^"]+)"/.exec(html)![1], decision: "approve" }),
   });
   expect(approve.status).toBe(302);
   const redirect = new URL(approve.headers.get("location")!);
@@ -145,6 +145,14 @@ describe("MCP over OAuth", () => {
     const page = await call(authorizeUrl(clientId, challenge), { user });
     const handle = /name="handle" value="([^"]+)"/.exec(await page.text())![1];
     const consentCookie = page.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const other = await signIn("other-consent@example.com");
+    const changed = await call("/oauth/authorize", {
+      method: "POST",
+      headers: { cookie: `${other.cookie}; ${consentCookie}`, origin: APP, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ handle, account: user.id, decision: "approve" }),
+    });
+    expect(changed.status).toBe(400);
+    expect(await changed.text()).toContain("signed-in account changed");
     const deny = await call("/oauth/authorize", {
       method: "POST",
       headers: { cookie: `${user.cookie}; ${consentCookie}`, "content-type": "application/x-www-form-urlencoded" },

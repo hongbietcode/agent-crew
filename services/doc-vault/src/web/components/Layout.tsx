@@ -5,8 +5,8 @@ import { formatBytes } from "../format";
 import { Icon } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
 
-export function Brand() {
-  return <Link to="/" className="brand" aria-label="doc-vault home"><span className="brand-symbol"><Icon name="vault" /></span><span>doc<span className="brand-dot">·</span>vault</span></Link>;
+export function Brand({ workspace }: { workspace?: string } = {}) {
+  return <Link to="/" className="brand" aria-label="doc-vault home"><span className="brand-symbol"><Icon name="vault" /></span><span className="brand-name">Doc Vault{workspace && <small title={workspace}>{workspace}</small>}</span></Link>;
 }
 
 function StorageMeter({ usedBytes, quotaBytes }: { usedBytes: number; quotaBytes: number }) {
@@ -39,22 +39,41 @@ export function Layout({ me, children }: { me: Me | null; children: ReactNode })
     return () => document.removeEventListener("pointerdown", close);
   }, []);
 
+  async function changeAccount(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      window.location.replace("/");
+    } catch (cause) {
+      setError(cause);
+      setBusy(false);
+      if (account.current) account.current.open = false;
+    }
+  }
+
+  if (!me) return (
+    <div className="public-workspace">
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className="public-topbar"><Brand /><div className="public-topbar-actions"><ThemeToggle /><Link className="btn-secondary" to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}>Sign in<Icon name="arrow" /></Link></div></header>
+      <main className="public-main" id="main-content" tabIndex={-1}>{children}</main>
+    </div>
+  );
+
   return (
-    <div className={`workspace${!me ? " workspace-public" : ""}`}>
+    <div className="workspace">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="workspace-sidebar" aria-label="Workspace navigation">
-        <div className="sidebar-brand"><Brand /></div>
+        <div className="sidebar-brand"><Brand workspace={me.name ? `${me.name}’s workspace` : me.email} /></div>
         <nav className="sidebar-nav" aria-label="Main navigation">
-          <p className="eyebrow nav-label">Workspace</p>
-          {me ? <>
-            {me.canUpload && <Link className={`nav-link${!settings && !shared && !publicView ? " is-active" : ""}`} aria-current={!settings && !shared && !publicView ? "page" : undefined} to="/"><Icon name="library" />My files</Link>}
-            <Link className={`nav-link${!settings && shared && !publicView ? " is-active" : ""}`} aria-current={!settings && shared && !publicView ? "page" : undefined} to="/?view=shared"><Icon name="people" />Shared with me</Link>
-            {me.canUpload && <Link className={`nav-link nav-settings${settings ? " is-active" : ""}`} aria-current={settings ? "page" : undefined} to="/settings/tokens"><Icon name="key" />API tokens</Link>}
-          </> : <div className="public-nav-note"><Icon name="globe" /><span>A shared document.<br />Ready to read.</span></div>}
+          {me.canUpload && <Link to="/?upload=1" className="rail-upload"><Icon name="upload" /><span>Upload</span></Link>}
+          {me.canUpload && <Link className={`nav-link${!settings && !shared && !publicView ? " is-active" : ""}`} aria-current={!settings && !shared && !publicView ? "page" : undefined} to="/"><Icon name="library" />My files</Link>}
+          <Link className={`nav-link${!settings && shared && !publicView ? " is-active" : ""}`} aria-current={!settings && shared && !publicView ? "page" : undefined} to="/?view=shared" aria-label="Shared with me"><Icon name="people" /><span>Shared<span className="hidden sm:inline"> with me</span></span></Link>
+          {me.canUpload && <Link className={`nav-link nav-settings${settings ? " is-active" : ""}`} aria-current={settings ? "page" : undefined} to="/settings/tokens"><Icon name="key" />API tokens</Link>}
         </nav>
-        {me?.canUpload && me.storage ? <StorageMeter {...me.storage} /> : <div className="sidebar-note"><Icon name="lock" /><p>Your files, on your terms.<span>Private until you share them.</span></p></div>}
+        {me.canUpload && me.storage ? <StorageMeter {...me.storage} /> : <div className="grow" />}
         <div className="sidebar-footer">
-          {me ? <details className="account-menu" ref={account} onKeyDown={(event) => {
+          <details className="account-menu" ref={account} onKeyDown={(event) => {
             if (event.key === "Escape" && account.current?.open) {
               account.current.open = false;
               account.current.querySelector("summary")?.focus();
@@ -66,22 +85,28 @@ export function Layout({ me, children }: { me: Me | null; children: ReactNode })
               <Icon name="down" />
             </summary>
             <div className="account-popover">
-              <p className="account-email">{me.email}</p>
-              <button className="menu-button" type="button" disabled={busy} onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try { await api.logout(); window.location.href = "/login"; }
-                catch (cause) { setError(cause); setBusy(false); }
-              }}><Icon name="logout" />{busy ? "Signing out…" : "Sign out"}</button>
+              <div className="accounts-heading"><strong>Accounts</strong><span>{me.accounts.length} / {me.accountLimit}</span></div>
+              <ul className="account-choices" aria-label="Signed-in accounts">
+                {me.accounts.map(profile => <li key={profile.id}>
+                  <button type="button" className="menu-button account-choice" aria-current={profile.id === me.id ? "true" : undefined}
+                    disabled={busy || profile.id === me.id} onClick={() => void changeAccount(() => api.switchAccount(profile.id))}>
+                    <span className="avatar" aria-hidden="true">{(profile.name || profile.email).slice(0, 1).toUpperCase()}</span>
+                    <span className="choice-name"><strong>{profile.name || profile.email}</strong>{profile.name && <small>{profile.email}</small>}</span>
+                    {profile.id === me.id && <Icon name="check" />}
+                  </button>
+                </li>)}
+              </ul>
+              {me.accounts.length < me.accountLimit
+                ? <button type="button" className="menu-button" disabled={busy} onClick={() => window.location.assign("/auth/google/start?next=/")}><Icon name="plus" />Add account</button>
+                : <p className="account-limit">Sign out of an account to add another.</p>}
+              <button className="menu-button" type="button" disabled={busy} onClick={() => void changeAccount(api.logout)}><Icon name="logout" />Sign out of this account</button>
             </div>
-          </details> : <Link className="btn-secondary" to="/login">Sign in<Icon name="arrow" /></Link>}
+          </details>
           <ThemeToggle />
         </div>
       </aside>
       <div className="workspace-content">
-        <header className="workspace-topbar"><span>Workspace<span className="breadcrumb-divider">/</span><strong>{publicView ? "Shared document" : settings ? "Settings" : location.pathname.startsWith("/a/") ? "Document" : shared ? "Shared with me" : "My files"}</strong></span><span className="workspace-status"><Icon name={publicView ? "globe" : "lock"} />{publicView ? "Public link" : "Private workspace"}</span></header>
         <main id="main-content" className="workspace-main" tabIndex={-1}><ErrorNote error={error} />{children}</main>
-        <footer className="workspace-footer"><span>doc·vault</span><span>A little order for your digital world.</span></footer>
       </div>
     </div>
   );

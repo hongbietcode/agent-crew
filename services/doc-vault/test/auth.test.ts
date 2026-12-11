@@ -20,6 +20,7 @@ async function startFlow(next = "/") {
   expect(response.status).toBe(302);
   const location = new URL(response.headers.get("location")!);
   expect(location.origin).toBe("https://accounts.google.com");
+  expect(location.searchParams.get("prompt")).toBe("select_account");
   expect(location.searchParams.get("code_challenge_method")).toBe("S256");
   expect(location.searchParams.get("redirect_uri")).toBe(`${APP}/auth/google/callback`);
   const cookie = response.headers.get("set-cookie")!.split(";")[0];
@@ -148,11 +149,75 @@ describe("upload allowlist and API tokens", () => {
     expect(stored.results.map((r) => r.token_hash)).not.toContain(token);
 
     const bearer = { authorization: `Bearer ${token}` };
-    expect(await json(await call("/api/me", { headers: bearer }))).toMatchObject({ email: "owner@example.com" });
+    expect(await json(await call("/api/me", { headers: bearer }))).toMatchObject({ email: "owner@example.com", accounts: [] });
+    expect((await call("/api/accounts/switch", { method: "POST", headers: bearer, body: JSON.stringify({ id: user.id }) })).status).toBe(403);
     // A bearer token is not a browser session: no Origin check, but it cannot mint tokens.
     expect((await call("/api/tokens", { method: "POST", headers: bearer, body: "{}" })).status).toBe(403);
 
     expect((await call(`/api/tokens/${info.id}`, { method: "DELETE", user })).status).toBe(204);
     expect((await call("/api/me", { headers: bearer })).status).toBe(401);
+  });
+});
+
+describe("accounts in one browser", () => {
+  function browser() {
+    const cookies = new Map<string, string>();
+    const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+    async function visit(path: string, init: RequestInit = {}) {
+      const headers = new Headers({ origin: APP, cookie: cookie() });
+      new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+      const response = await call(path, { ...init, headers });
+      for (const value of response.headers.getSetCookie()) {
+        const [name, token] = value.split(";")[0].split("=");
+        if (token) cookies.set(name, token); else cookies.delete(name);
+      }
+      return response;
+    }
+    async function add(email: string) {
+      const flow = await startFlow();
+      googleReturns(validClaims(flow.nonce, email));
+      return visit(`/auth/google/callback?code=abc&state=${flow.state}`, { headers: { cookie: [cookie(), flow.cookie].join("; ") } });
+    }
+    const me = async () => json(await visit("/api/me"));
+    const select = (id: string, headers = {}) => visit("/api/accounts/switch", { method: "POST", headers, body: JSON.stringify({ id }) });
+    return { add, visit, me, select };
+  }
+
+  it("retains four verified accounts, reuses a slot on reauthentication and frees it on sign-out", async () => {
+    const b = browser();
+    const emails = ["owner@example.com", "two@example.com", "three@example.com", "four@example.com"];
+    for (const email of emails) expect((await b.add(email)).status).toBe(302);
+    const { accounts } = await b.me();
+    expect(accounts.map((a: { email: string }) => a.email)).toEqual(emails);
+    expect(Object.keys(accounts[0]).sort()).toEqual(["email", "id", "name"]);
+    expect((await b.add("five@example.com")).status).toBe(409);
+    expect((await b.me()).email).toBe(emails[3]);
+    expect((await b.add(emails[1])).status).toBe(302);
+    expect((await b.me()).accounts).toHaveLength(4);
+    expect((await b.select(accounts[0].id)).status).toBe(204);
+    expect(await b.me()).toMatchObject({ email: emails[0], canUpload: true });
+    expect((await b.select(accounts[2].id)).status).toBe(204);
+    expect(await b.me()).toMatchObject({ email: emails[2], canUpload: false });
+    expect((await b.visit("/auth/logout", { method: "POST" })).status).toBe(204);
+    expect((await b.me()).email).toBe(emails[0]);
+    expect((await b.select(accounts[2].id)).status).toBe(404);
+    expect((await b.add("five@example.com")).status).toBe(302);
+    expect((await b.me()).accounts).toHaveLength(4);
+  });
+
+  it("isolates browsers, rejects stale tabs and excludes expired sessions", async () => {
+    const b = browser();
+    await b.add("owner@example.com");
+    const owner = await b.me();
+    await b.add("reader@example.com");
+    expect((await b.select(owner.id, { origin: CONTENT })).status).toBe(403);
+    expect((await b.visit("/api/artifacts", { method: "POST", headers: { "X-Vault-Account": owner.id } })).status).toBe(409);
+    const anotherBrowser = browser();
+    await anotherBrowser.add("elsewhere@example.com");
+    expect((await anotherBrowser.select(owner.id)).status).toBe(404);
+    await env.DB.prepare("UPDATE sessions SET expires_at = 0 WHERE user_id = ?").bind(owner.id).run();
+    expect((await b.me()).accounts).toHaveLength(1);
+    expect((await b.select(owner.id)).status).toBe(404);
+    expect((await b.me()).email).toBe("reader@example.com");
   });
 });

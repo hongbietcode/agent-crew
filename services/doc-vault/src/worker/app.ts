@@ -4,6 +4,7 @@ import { usageSummary } from "./artifacts/quota";
 import { artifactRoutes, publicRoutes } from "./artifacts/routes";
 import { canUpload } from "./auth/allowlist";
 import { loadActor, requireUploader, requireUser } from "./auth/middleware";
+import { accountLimit, browserSessions, switchAccount } from "./auth/session";
 import { oauthRoutes } from "./auth/oauth";
 import { createToken, listTokens, revokeToken } from "./auth/tokens";
 import type { AppContext, Env } from "./env";
@@ -33,13 +34,26 @@ export const app = new Hono<AppContext>()
   .get("/api/health", (c) => c.json({ ok: true }))
   .get("/api/me", async (c) => {
     const user = requireUser(c.get("user"));
+    c.header("Cache-Control", "private, no-store");
+    const saved = c.get("authKind") === "session" ? await browserSessions(c) : [];
     return c.json({
+      id: user.id,
+      accounts: saved.map(({ id, name, email }) => ({ id, name, email })),
+      accountLimit,
       storage: await usageSummary(c.env, user.id),
       email: user.email,
       name: user.name,
       picture: user.picture,
       canUpload: canUpload(c.env.UPLOAD_ALLOWLIST, user.email),
     });
+  })
+  .post("/api/accounts/switch", async (c) => {
+    requireUser(c.get("user"));
+    if (c.get("authKind") !== "session") throw apiError(403, "session_required", "A signed-in browser is required.");
+    const body = await c.req.json<{ id?: unknown }>().catch(() => null);
+    if (typeof body?.id !== "string") throw apiError(400, "invalid_account", "Choose a signed-in account.");
+    await switchAccount(c, body.id);
+    return c.body(null, 204);
   })
   .get("/api/tokens", async (c) => {
     const user = requireUploader(c.get("user"), c.env.UPLOAD_ALLOWLIST);
