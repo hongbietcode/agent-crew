@@ -1,6 +1,12 @@
-export interface Me {
-  email: string;
+export interface BrowserAccount {
+  id: string;
   name: string;
+  email: string;
+}
+
+export interface Me extends BrowserAccount {
+  accounts: BrowserAccount[];
+  accountLimit: number;
   picture: string;
   canUpload: boolean;
   storage?: { usedBytes: number; quotaBytes: number };
@@ -57,13 +63,33 @@ export class ApiError extends Error {
   }
 }
 
+const accountStorageKey = "doc-vault-active-account";
+let documentAccount: string | null = null;
+
+function rememberAccount(id: string | null) {
+  documentAccount = id;
+  try {
+    if (id) localStorage.setItem(accountStorageKey, id);
+    else localStorage.removeItem(accountStorageKey);
+  } catch { /* Requests still check the account when storage is unavailable. */ }
+}
+
+export function synchronizeAccountTabs() {
+  window.addEventListener("storage", event => {
+    if (event.key === accountStorageKey && event.newValue !== documentAccount) location.replace("/");
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && typeof init.body === "string") headers.set("content-type", "application/json");
+  if (documentAccount) headers.set("X-Vault-Account", documentAccount);
   const response = await fetch(path, { credentials: "same-origin", ...init, headers });
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
+    if (body?.error?.code === "account_changed") location.replace("/");
     throw new ApiError(response.status, body?.error?.code ?? "error", body?.error?.message ?? response.statusText);
   }
   return body as T;
@@ -72,7 +98,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const enc = encodeURIComponent;
 
 export const api = {
-  me: () => request<Me>("/api/me"),
+  me: async () => {
+    try {
+      const user = await request<Me>("/api/me");
+      rememberAccount(user.id);
+      return user;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) rememberAccount(null);
+      throw error;
+    }
+  },
+  switchAccount: (id: string) => request<void>("/api/accounts/switch", { method: "POST", body: JSON.stringify({ id }) }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   list: (shared: boolean) => request<{ artifacts: Artifact[] }>(`/api/artifacts${shared ? "?shared=1" : ""}`),
   get: (id: string) =>
@@ -126,6 +162,7 @@ export function uploadFile(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
+    if (documentAccount) xhr.setRequestHeader("X-Vault-Account", documentAccount);
     xhr.setRequestHeader("x-filename", enc(file.name));
     if (meta.title) xhr.setRequestHeader("x-title", enc(meta.title));
     if (meta.note) xhr.setRequestHeader("x-note", enc(meta.note));
@@ -137,6 +174,7 @@ export function uploadFile(
       } catch {
         body = null;
       }
+      if (body?.error?.code === "account_changed") location.replace("/");
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else reject(new ApiError(xhr.status, body?.error?.code ?? "error", body?.error?.message ?? "Upload failed"));
     };

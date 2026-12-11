@@ -187,8 +187,16 @@ code { font-family: var(--font-code); font-size: 0.9em; overflow-wrap: anywhere;
 .account-identity strong { @apply font-semibold; }
 .account-identity span { @apply text-muted; max-width: 7rem; font-size: 0.625rem; }
 .account-summary > .icon { @apply ml-auto text-muted; width: var(--space-3); height: var(--space-3); }
-.account-popover { @apply absolute p-2; bottom: calc(100% + var(--space-2)); left: 0; width: 13.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.account-email { @apply p-2 text-muted; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.account-popover { @apply absolute p-2; bottom: calc(100% + var(--space-2)); left: 0; width: min(18rem, calc(100vw - 5.5rem)); max-height: min(30rem, 70dvh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.accounts-heading { @apply flex items-center justify-between px-2 py-2 text-muted; font-size: var(--text-xs); }
+.accounts-heading span { font-variant-numeric: tabular-nums; }
+.account-choices { padding-bottom: var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid var(--line); }
+.account-choice[aria-current] { background: var(--accent-soft); color: var(--accent); opacity: 1; cursor: default; }
+.choice-name { @apply grid min-w-0 flex-1; line-height: 1.4; }
+.choice-name strong, .choice-name small { overflow-wrap: anywhere; }
+.choice-name small, .account-limit { color: var(--muted); font-size: var(--text-xs); }
+.account-limit { padding: var(--space-2); }
+.account-choice > .icon { width: var(--space-4); height: var(--space-4); }
 .menu-button { @apply flex items-center gap-2 w-full p-2; min-height: var(--control); border: 0; border-radius: var(--radius-sm); background: transparent; text-align: left; color: var(--ink); }
 .menu-button:hover { @apply bg-panel; }
 .workspace-content { @apply flex flex-col min-w-0; }

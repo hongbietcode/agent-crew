@@ -25,6 +25,10 @@ export const loadActor = createMiddleware<AppContext>(async (c, next) => {
   const user = await userFromSession(c);
   c.set("user", user);
   c.set("authKind", user ? "session" : null);
+  const expectedAccount = c.req.header("X-Vault-Account");
+  if (expectedAccount && expectedAccount !== user?.id) {
+    throw apiError(409, "account_changed", "The active account changed in another tab.");
+  }
   if (user && !SAFE_METHODS.has(c.req.method) && c.req.header("origin") !== c.env.APP_ORIGIN) {
     throw apiError(403, "bad_origin", "Cross-origin request refused");
   }

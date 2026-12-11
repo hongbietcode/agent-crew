@@ -39,6 +39,19 @@ export function Layout({ me, children }: { me: Me | null; children: ReactNode })
     return () => document.removeEventListener("pointerdown", close);
   }, []);
 
+  async function changeAccount(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      window.location.replace("/");
+    } catch (cause) {
+      setError(cause);
+      setBusy(false);
+      if (account.current) account.current.open = false;
+    }
+  }
+
   if (!me) return (
     <div className="public-workspace">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -72,13 +85,21 @@ export function Layout({ me, children }: { me: Me | null; children: ReactNode })
               <Icon name="down" />
             </summary>
             <div className="account-popover">
-              <p className="account-email">{me.email}</p>
-              <button className="menu-button" type="button" disabled={busy} onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try { await api.logout(); window.location.href = "/login"; }
-                catch (cause) { setError(cause); setBusy(false); }
-              }}><Icon name="logout" />{busy ? "Signing out…" : "Sign out"}</button>
+              <div className="accounts-heading"><strong>Accounts</strong><span>{me.accounts.length} / {me.accountLimit}</span></div>
+              <ul className="account-choices" aria-label="Signed-in accounts">
+                {me.accounts.map(profile => <li key={profile.id}>
+                  <button type="button" className="menu-button account-choice" aria-current={profile.id === me.id ? "true" : undefined}
+                    disabled={busy || profile.id === me.id} onClick={() => void changeAccount(() => api.switchAccount(profile.id))}>
+                    <span className="avatar" aria-hidden="true">{(profile.name || profile.email).slice(0, 1).toUpperCase()}</span>
+                    <span className="choice-name"><strong>{profile.name || profile.email}</strong>{profile.name && <small>{profile.email}</small>}</span>
+                    {profile.id === me.id && <Icon name="check" />}
+                  </button>
+                </li>)}
+              </ul>
+              {me.accounts.length < me.accountLimit
+                ? <button type="button" className="menu-button" disabled={busy} onClick={() => window.location.assign("/auth/google/start?next=/")}><Icon name="plus" />Add account</button>
+                : <p className="account-limit">Sign out of an account to add another.</p>}
+              <button className="menu-button" type="button" disabled={busy} onClick={() => void changeAccount(api.logout)}><Icon name="logout" />Sign out of this account</button>
             </div>
           </details>
           <ThemeToggle />
