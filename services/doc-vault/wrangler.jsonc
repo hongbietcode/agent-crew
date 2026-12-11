@@ -32,8 +32,8 @@
     "APP_ORIGIN": "https://vault.huutri.dev",
     "CONTENT_ORIGIN": "https://vault-content.huutri.dev",
     "MAX_UPLOAD_BYTES": "104857600",
-    // Storage limits that keep the vault inside R2's 10 GB free tier: 4 GiB per uploader, 9 GiB in all.
-    "USER_QUOTA_BYTES": "4294967296",
+    // Storage limits that keep the vault inside R2's 10 GB free tier: 1 GiB per uploader, 9 GiB in all.
+    "USER_QUOTA_BYTES": "1073741824",
     "TOTAL_QUOTA_BYTES": "9663676416"
   }
 }

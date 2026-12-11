@@ -63,7 +63,7 @@ One Worker serves two hostnames and dispatches on the `Host` header
 | `APP_ORIGIN`, `CONTENT_ORIGIN` | var | Full origins of the two hosts |
 | `UPLOAD_ALLOWLIST` | secret | Comma list of emails and `@domain` entries (kept out of git) |
 | `MAX_UPLOAD_BYTES` | var | Defaults to 104857600 |
-| `USER_QUOTA_BYTES` | var | Storage per uploader, every version counted; 4 GiB. Over it, uploads and restores answer 413 `quota_exceeded` |
+| `USER_QUOTA_BYTES` | var | Storage per uploader, every version counted; 1 GiB. Over it, uploads and restores answer 413 `quota_exceeded` |
 | `TOTAL_QUOTA_BYTES` | var | Storage for the whole vault, kept under R2's 10 GB free tier; 9 GiB. Over it: 413 `vault_full` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | Google OAuth web client |
 | `CONTENT_SIGNING_KEY` | secret | HMAC key for content URLs (32+ random bytes) |

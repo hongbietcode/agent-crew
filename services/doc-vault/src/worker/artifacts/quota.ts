@@ -5,7 +5,7 @@ const GIB = 1024 * 1024 * 1024;
 
 /** Per-uploader storage limit. Each version counts in full: R2 stores every version. */
 export function userQuota(env: Env) {
-  return Number(env.USER_QUOTA_BYTES) || 4 * GIB;
+  return Number(env.USER_QUOTA_BYTES) || 1 * GIB;
 }
 
 /** Whole-vault limit, kept under R2's 10 GB free storage. */
