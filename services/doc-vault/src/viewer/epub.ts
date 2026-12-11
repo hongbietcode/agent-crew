@@ -1,4 +1,6 @@
 import ePub from "epubjs";
+import readerStyles from "./epub-reader.css?inline";
+import { defaultPreferences, fontFamilies, isReaderPreferences, lineSpacings, preferencesMessage } from "./reader-preferences";
 import { chapterContent } from "./epub-content";
 import { rawUrl, showError } from "./raw-url";
 
@@ -9,6 +11,23 @@ async function open() {
   const where = document.getElementById("where")!;
   previous.disabled = next.disabled = true;
   where.textContent = "Opening book…";
+
+  const chapters = document.getElementById("chapters") as HTMLSelectElement;
+  let preferences = defaultPreferences;
+  function applyPreferences() {
+    host.style.setProperty("--book-font", fontFamilies[preferences.font]);
+    host.style.setProperty("--book-size", `${preferences.size}px`);
+    host.style.setProperty("--book-leading", String(lineSpacings[preferences.spacing]));
+  }
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent || event.data?.type !== preferencesMessage || !isReaderPreferences(event.data.preferences)) return;
+    const limit = host.scrollHeight - host.clientHeight;
+    const position = limit > 0 ? host.scrollTop / limit : 0;
+    preferences = event.data.preferences;
+    applyPreferences();
+    host.scrollTop = position * Math.max(0, host.scrollHeight - host.clientHeight);
+  });
+  applyPreferences();
 
   const response = await fetch(rawUrl());
   if (!response.ok) return showError("This link has expired. Reload the page.");
@@ -22,56 +41,33 @@ async function open() {
   // sandbox. Keep that sandbox and render sanitized chapters in a shadow tree.
   const shadow = host.attachShadow({ mode: "open" });
   const baseStyle = document.createElement("style");
-  baseStyle.textContent = `
-    :host { display: block; height: 100%; min-height: 0; color: var(--reader-ink); }
-    * { box-sizing: border-box; }
-    .viewport { height: 100%; width: 100%; padding: 32px; overflow: hidden; }
-    .pages { height: 100%; width: 100%; column-fill: auto; column-width: var(--column-width); column-gap: 64px; overflow-wrap: anywhere; line-height: 1.8; font-size: 1.0625rem; }
-    .pages > div > :first-child { margin-top: 0; }
-    .pages h1, .pages h2, .pages h3 { line-height: 1.3; break-after: avoid; }
-    .pages p { orphans: 2; widows: 2; }
-    .pages img, .pages svg, .pages video { max-width: 100%; max-height: 100%; object-fit: contain; break-inside: avoid; }
-    .pages pre, .pages table { max-width: 100%; overflow: auto; }
-    .pages a { color: var(--reader-accent); text-underline-offset: .2em; }
-    :focus-visible { outline: 2px solid var(--reader-accent); outline-offset: 3px; }
-    @media (max-width: 540px) { .viewport { padding: 24px; } .pages { column-gap: 48px; font-size: 1rem; } }
-    @media (prefers-color-scheme: dark) {
-      .pages, .pages :where(div, section, article, p, span, li, h1, h2, h3, h4, h5, h6, blockquote, td, th) { color: var(--reader-ink) !important; background-color: transparent !important; }
-      .pages a { color: var(--reader-accent) !important; }
-    }
-  `;
+  baseStyle.textContent = readerStyles;
   const publisherStyle = document.createElement("style");
-  const viewport = document.createElement("div");
-  viewport.className = "viewport";
   const pages = document.createElement("div");
   pages.className = "pages";
-  viewport.append(pages);
-  shadow.append(publisherStyle, baseStyle, viewport);
-  host.setAttribute("role", "document");
-  host.setAttribute("aria-label", "Book content");
-  host.tabIndex = 0;
+  shadow.append(publisherStyle, baseStyle, pages);
 
   let chapterIndex = Math.max(0, sections.findIndex((section) => section.linear));
-  let page = 0;
-  let pageCount = 1;
-  let stride = 1;
   let busy = false;
   let disposed = false;
 
+  // Use the actual scrolling surface. Unbreakable figures can exceed a screen;
+  // overlapping turns keep captions and lines at the page boundary reachable.
+  const pageStep = () => Math.max(1, host.clientHeight - Math.ceil(preferences.size * lineSpacings[preferences.spacing]) * 2);
+  const end = () => Math.max(0, host.scrollHeight - host.clientHeight);
   function update() {
-    pages.style.transform = `translateX(${-page * stride}px)`;
-    previous.disabled = busy || (chapterIndex === 0 && page === 0);
-    next.disabled = busy || (chapterIndex === sections.length - 1 && page === pageCount - 1);
-    where.textContent = busy ? "Opening chapter…" : `Chapter ${chapterIndex + 1} / ${sections.length} · Page ${page + 1} / ${pageCount}`;
-  }
-
-  function layout() {
-    const padding = parseFloat(getComputedStyle(viewport).paddingLeft);
-    stride = Math.max(1, viewport.clientWidth);
-    pages.style.setProperty("--column-width", `${Math.max(1, stride - padding * 2)}px`);
-    pageCount = Math.max(1, Math.ceil((pages.scrollWidth + padding * 2 - 1) / stride));
-    page = Math.min(page, pageCount - 1);
-    update();
+    const step = pageStep();
+    const limit = end();
+    const atEnd = host.scrollTop >= limit - 1;
+    const count = Math.ceil(limit / step) + 1;
+    const page = atEnd ? count : Math.floor((host.scrollTop + 1) / step) + 1;
+    previous.disabled = busy || (chapterIndex === 0 && host.scrollTop <= 1);
+    next.disabled = busy || (chapterIndex === sections.length - 1 && atEnd);
+    chapters.disabled = busy;
+    chapters.value = String(chapterIndex);
+    document.documentElement.style.setProperty("--chapter-progress", `${(page / count) * 100}%`);
+    const text = busy ? "Opening chapter…" : `Page ${page} of ${count}`;
+    if (where.textContent !== text) where.textContent = text;
   }
 
   function goToAnchor(fragment: string) {
@@ -80,8 +76,7 @@ async function open() {
     try { id = decodeURIComponent(fragment); } catch { return; }
     const target = pages.querySelector<HTMLElement>(`#${CSS.escape(id)}, [name="${CSS.escape(id)}"]`);
     if (!target) return;
-    const offset = target.getBoundingClientRect().left - pages.getBoundingClientRect().left;
-    page = Math.min(pageCount - 1, Math.max(0, Math.floor(offset / stride)));
+    host.scrollTop += target.getBoundingClientRect().top - host.getBoundingClientRect().top;
     update();
   }
 
@@ -104,14 +99,14 @@ async function open() {
         } catch { return ""; }
       }));
       if (disposed) return;
-      publisherStyle.textContent = styles.join("\n") + Array.from(section.document.querySelectorAll("style"), (style) => style.textContent).join("\n");
+      const css = styles.concat(Array.from(section.document.querySelectorAll("style"), style => style.textContent ?? ""));
+      publisherStyle.textContent = `@scope (.pages > div) { ${css.join("\n")} }`;
       pages.replaceChildren(chapterContent(html));
       chapterIndex = index;
-      page = 0;
+      host.scrollTop = 0;
       await Promise.all(Array.from(pages.querySelectorAll("img"), (image) => image.decode().catch(() => {})));
       await document.fonts.ready;
-      layout();
-      if (lastPage) page = pageCount - 1;
+      if (lastPage) host.scrollTop = end();
       goToAnchor(fragment);
     } finally {
       busy = false;
@@ -122,18 +117,40 @@ async function open() {
 
   async function turn(direction: number) {
     if (busy || disposed) return;
-    const target = page + direction;
-    if (target >= 0 && target < pageCount) {
-      page = target;
+    const offset = host.scrollTop;
+    const step = pageStep();
+    if ((direction > 0 && offset < end() - 1) || (direction < 0 && offset > 1)) {
+      const target = direction > 0 ? Math.floor((offset + 1) / step) + 1 : Math.ceil((offset - 1) / step) - 1;
+      host.scrollTop = target * step;
       update();
     } else if (chapterIndex + direction >= 0 && chapterIndex + direction < sections.length) {
       await display(chapterIndex + direction, direction < 0);
     }
   }
   const navigate = (direction: number) => void turn(direction).catch(() => showError("Could not open this chapter. Reload the page to try again."));
+  const titles = new Map<string, string>();
+  function indexChapters(items: typeof book.navigation.toc) {
+    for (const item of items) {
+      const path = book.resolve(item.href.split("#")[0]);
+      if (!titles.has(path)) titles.set(path, item.label.trim());
+      if (item.subitems) indexChapters(item.subitems);
+    }
+  }
+  await book.loaded.navigation;
+  indexChapters(book.navigation.toc);
+  sections.forEach((section, index) => {
+    const label = titles.get(section.url);
+    chapters.add(new Option(label ? `${index + 1}. ${label}` : `Chapter ${index + 1}`, String(index)));
+  });
+  chapters.addEventListener("change", () => {
+    void display(Number(chapters.value)).catch(() => showError("Could not open this chapter."));
+  });
+  host.addEventListener("scroll", update, { passive: true });
   previous.addEventListener("click", () => navigate(-1));
   next.addEventListener("click", () => navigate(1));
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && event.target !== chapters) window.parent.postMessage("doc-vault:exit-reading", "*");
+    if (event.target instanceof HTMLSelectElement) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -154,9 +171,10 @@ async function open() {
   });
 
   await display(chapterIndex);
-  const reflow = () => { if (!busy && !disposed) layout(); };
+  const reflow = () => { if (!busy && !disposed) update(); };
   const resize = new ResizeObserver(reflow);
-  resize.observe(viewport);
+  resize.observe(host);
+  resize.observe(pages);
   document.fonts.addEventListener("loadingdone", reflow);
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) return;

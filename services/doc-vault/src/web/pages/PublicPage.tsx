@@ -30,7 +30,15 @@ export function PublicPage() {
     finally { setBusy(false); }
   }
   return <>
-    <header className="page-header artifact-header"><div className="artifact-heading"><p className="eyebrow">Shared with a link</p><h1>{artifact.title}</h1><div className="artifact-metadata"><span className="badge badge-format">{version.format}</span><span>{formatBytes(version.size)}</span><span>Version {version.number}{version.number === artifact.currentVersion ? " · Current" : " · Earlier version"}</span></div><p className="page-description">Shared by {artifact.ownerEmail}</p></div><div className="artifact-actions"><button type="button" className="btn-primary" disabled={busy} onClick={() => void download(version.number)}><Icon name="download" />{busy ? "Preparing…" : "Download"}</button></div></header>
+    <header className="public-document-heading">
+      <div className="document-emblem" aria-hidden="true"><Icon name={version.format === "epub" ? "book" : "file"} /><span>{version.format}</span></div>
+      <div className="artifact-heading">
+        <p className="document-access"><Icon name="globe" />Shared document</p>
+        <h1>{artifact.title}</h1>
+        <div className="artifact-metadata"><span>{artifact.ownerEmail}</span><span>{formatBytes(version.size)}</span><span>Version {version.number}{version.number === artifact.currentVersion ? " · Current" : " · Earlier version"}</span></div>
+      </div>
+      <button type="button" className="btn-primary" disabled={busy} onClick={() => void download(version.number)}><Icon name="download" />{busy ? "Preparing…" : "Download"}</button>
+    </header>
     <ErrorNote error={error} />
     <div className="document-grid"><section className="document-main" aria-label="Document preview"><Viewer queryKey={["public-content", slug, version.id]} load={() => api.publicContentUrl(slug, version.number)} format={version.format} title={`${artifact.title}, version ${version.number}`} /><p className="viewer-footnote">{version.filename}</p></section><aside className="document-sidebar" aria-label="File versions"><VersionList versions={versions} current={artifact.currentVersion} selected={version.number} onSelect={setSelected} onDownload={(number) => void download(number)} busy={busy} /><p className="share-readonly"><Icon name="globe" /><span>This public link gives you read-only access to every version. No account needed.</span></p></aside></div>
   </>;

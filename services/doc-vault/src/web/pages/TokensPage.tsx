@@ -21,7 +21,7 @@ export function TokensPage() {
 
   return (
     <div className="settings-page">
-      <header className="page-header"><div><p className="eyebrow">Connect your tools</p><h1>API tokens.</h1><p className="page-description">Connect Claude Code or Codex through MCP, or create a token for direct API access.</p></div></header>
+      <header className="page-header"><div><h1>API tokens</h1><p className="page-description">Connect Claude Code or Codex through MCP, or create a token for direct API access.</p></div></header>
       <section className="settings-panel settings-section" aria-labelledby="create-token-title"><div><h2 id="create-token-title">Create a token</h2><p>Give each device or workflow its own token, so you can revoke access independently.</p></div><div>
         <form className="inline-form" onSubmit={async (event) => {
           event.preventDefault();
