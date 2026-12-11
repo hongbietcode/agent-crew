@@ -5,8 +5,9 @@ import { canUpload } from "./auth/allowlist";
 import { loadActor, requireUploader, requireUser } from "./auth/middleware";
 import { oauthRoutes } from "./auth/oauth";
 import { createToken, listTokens, revokeToken } from "./auth/tokens";
-import { cliRoutes } from "./cli/routes";
 import type { AppContext, Env } from "./env";
+import { authorizeRoutes } from "./mcp/authorize";
+import { uploadRoutes } from "./mcp/uploads";
 import { apiError, notFound } from "./util";
 
 function appCsp(env: Env) {
@@ -27,7 +28,7 @@ export const app = new Hono<AppContext>()
   .use("/api/*", loadActor)
   .use("/auth/logout", loadActor)
   .route("/auth", oauthRoutes)
-  .route("/", cliRoutes)
+  .route("/oauth", authorizeRoutes)
   .get("/api/health", (c) => c.json({ ok: true }))
   .get("/api/me", (c) => {
     const user = requireUser(c.get("user"));
@@ -56,6 +57,7 @@ export const app = new Hono<AppContext>()
     if (!(await revokeToken(c.env, user.id, c.req.param("id")))) throw notFound();
     return c.body(null, 204);
   })
+  .route("/api/uploads", uploadRoutes)
   .route("/api/artifacts", artifactRoutes)
   .route("/api/public", publicRoutes)
   .all("/api/*", () => {

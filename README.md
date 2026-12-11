@@ -333,10 +333,10 @@ skills/agent-crew/
   SKILL.md                   Planner instructions: loop, model routing, rules
   scripts/herdr-team.sh      The wrapper over the Herdr TUI and Herdr.app CLIs
   scripts/tests/             Tests for the wrapper
-plugins/doc-vault/           Second plugin in this marketplace: doc-vault skill + CLI
+plugins/doc-vault/           Second plugin in this marketplace: doc-vault MCP server + skill
+  .mcp.json                  Remote MCP server (OAuth) for Claude Code and Codex
   skills/doc-vault/SKILL.md  When and how agents publish files to doc-vault
-  skills/doc-vault/scripts/  doc-vault.sh (curl + jq) and its tests
-services/doc-vault/          The doc-vault Cloudflare Worker and web UI (no plugin loads it)
+services/doc-vault/          The doc-vault Cloudflare Worker, web UI and MCP server
 ```
 
 ### doc-vault
@@ -344,7 +344,7 @@ services/doc-vault/          The doc-vault Cloudflare Worker and web UI (no plug
 The marketplace also ships **doc-vault**, a separate plugin. It lets Claude
 Code and Codex publish epub, pdf, html, md and other files to a self-hosted
 vault, keep their versions, and share them by public link or by email, with
-Google sign-in. Install it with
+Google sign-in, through a remote MCP server that signs in with OAuth. Install it with
 `/plugin install doc-vault --marketplace hongbietcode/agent-crew`. The service
 itself lives in [`services/doc-vault`](services/doc-vault/README.md). The
 marketplace repo is cloned whole, so an agent-crew install also carries these

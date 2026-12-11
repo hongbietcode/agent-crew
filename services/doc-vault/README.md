@@ -2,18 +2,17 @@
 
 A Cloudflare Worker that stores files (epub, pdf, html, md, txt, png, jpg,
 gif, webp, svg; up to 100 MB each), keeps immutable versions, and shares them
-like Claude artifacts. Users sign in with Google. The `doc-vault` plugin in
-[`plugins/doc-vault`](../../plugins/doc-vault/skills/doc-vault/SKILL.md) is its CLI.
+like Claude artifacts. Users sign in with Google. AI agents reach it through
+the MCP server at `/mcp`; the `doc-vault` plugin in
+[`plugins/doc-vault`](../../plugins/doc-vault/skills/doc-vault/SKILL.md) wires it
+into Claude Code and Codex.
 
-Install the CLI from a deployed vault (it needs `curl` and `jq`):
+Connect an agent without the plugin:
 
 ```sh
-curl -fsSL https://vault.huutri.dev/install.sh | sh
+claude mcp add --transport http doc-vault https://vault.huutri.dev/mcp   # then /mcp, Authenticate
+codex mcp add doc-vault --url https://vault.huutri.dev/mcp && codex mcp login doc-vault
 ```
-
-The Worker serves that installer and the plugin's script at `/cli/doc-vault.sh`
-([`src/worker/cli/routes.ts`](src/worker/cli/routes.ts)). It installs to
-`$DOC_VAULT_BIN_DIR`, default `~/.local/bin/doc-vault`.
 
 ## Architecture
 
@@ -22,7 +21,7 @@ One Worker serves two hostnames and dispatches on the `Host` header
 
 | Host | Serves |
 | --- | --- |
-| `APP_ORIGIN` (e.g. `vault.huutri.dev`) | React SPA (Workers Static Assets), `/api/*`, `/auth/*` |
+| `APP_ORIGIN` (e.g. `vault.huutri.dev`) | React SPA (Workers Static Assets), `/api/*`, `/auth/*`, OAuth (`/oauth/*`, `/.well-known/*`) and `/mcp` |
 | `CONTENT_ORIGIN` (e.g. `vault-content.huutri.dev`) | Uploaded bytes and the md/epub viewer pages, only through signed URLs |
 
 - **Storage:** D1 keeps users, sessions, API tokens, artifacts, versions and
@@ -36,6 +35,15 @@ One Worker serves two hostnames and dispatches on the `Host` header
   [arctic](https://arcticjs.dev). Sessions are `__Host-` cookies; D1 stores only
   their SHA-256. Cookie-authenticated writes must carry `Origin: APP_ORIGIN`,
   because the content host is same-site.
+- **MCP:** [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider)
+  makes the app origin an OAuth 2.1 authorization server (dynamic client
+  registration, PKCE) whose only resource is `/mcp`; grants and tokens live in
+  the `OAUTH_KV` namespace, hashed. `/oauth/authorize` signs the user in with the
+  web session, then shows a server-rendered consent page
+  ([`src/worker/mcp/authorize.ts`](src/worker/mcp/authorize.ts)). The stateless
+  MCP server ([`src/worker/mcp/server.ts`](src/worker/mcp/server.ts)) runs the
+  same artifact API in-process as the token's user. Files over 5 MB go through
+  `create_upload_url`: a 15-minute HMAC-signed `PUT /api/uploads/...` URL.
 - **Upload rights:** only `UPLOAD_ALLOWLIST` entries (exact emails and
   `@domain`) can upload, share, and create API tokens. Any Google account can
   sign in to view what is shared with it.
@@ -84,7 +92,8 @@ pnpm build
 1. Workers Paid is expected: hashing large uploads needs more than the Free
    plan's 10 ms of CPU per request.
 2. `pnpm wrangler d1 create doc-vault` and `pnpm wrangler r2 bucket create doc-vault-files`;
-   put the database id in `wrangler.jsonc`.
+   put the database id in `wrangler.jsonc`. Create the OAuth store with
+   `pnpm wrangler kv namespace create doc-vault-oauth` and put its id under `kv_namespaces`.
 3. `pnpm wrangler d1 migrations apply DB --remote`.
 4. `pnpm wrangler secret put GOOGLE_CLIENT_ID` (and `GOOGLE_CLIENT_SECRET`, `CONTENT_SIGNING_KEY`, `UPLOAD_ALLOWLIST`).
 5. Set `APP_ORIGIN` and `CONTENT_ORIGIN` in `wrangler.jsonc` (and `UPLOAD_ALLOWLIST` as a secret), add

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "doc-vault": {
+      "type": "http",
+      "url": "https://vault.huutri.dev/mcp"
+    }
+  }
+}

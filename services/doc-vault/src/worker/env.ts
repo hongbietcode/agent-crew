@@ -1,3 +1,4 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { D1Migration } from "cloudflare:test";
 
 export interface Env {
@@ -11,6 +12,9 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   CONTENT_SIGNING_KEY: string;
+  OAUTH_KV: KVNamespace;
+  /** Set by OAuthProvider on every request it passes to the default handler. */
+  OAUTH_PROVIDER: OAuthHelpers;
 }
 
 export interface User {

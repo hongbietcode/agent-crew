@@ -1,5 +1,5 @@
 # Checks and deploys the doc-vault Worker on every push to main (merges included)
-# that touches the service or the CLI it serves at /cli/doc-vault.sh.
+# that touches the service or its plugin.
 # Repository secrets: CLOUDFLARE_API_TOKEN (Workers Scripts, D1 and R2 edit,
 # Zone/Workers Routes edit for huutri.dev) and CLOUDFLARE_ACCOUNT_ID.
 # Worker secrets (Google OAuth, allowlist, signing key) live in Cloudflare and
@@ -52,8 +52,6 @@ jobs:
 
       - run: pnpm test
 
-      - run: shellcheck -s sh ../../plugins/doc-vault/skills/doc-vault/scripts/doc-vault.sh
-
       # D1 Time Travel can restore the database to this bookmark if a migration goes wrong:
       # wrangler d1 time-travel restore doc-vault --bookmark <bookmark>
       - name: Record D1 restore point
@@ -68,4 +66,5 @@ jobs:
       - name: Smoke test
         run: |
           curl -fsS https://vault.huutri.dev/api/health | grep -q '"ok":true'
-          curl -fsS https://vault.huutri.dev/install.sh | head -n 1 | grep -q '^#!/bin/sh'
+          curl -fsS https://vault.huutri.dev/.well-known/oauth-protected-resource/mcp | grep -q '"resource":"https://vault.huutri.dev/mcp"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST https://vault.huutri.dev/mcp)" = 401

@@ -5,7 +5,6 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
-  "workers_dev": false,
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",
@@ -21,6 +20,8 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "doc-vault-files" }],
+  // OAuth clients, grants and tokens for MCP clients (hashed by @cloudflare/workers-oauth-provider).
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "b952728341a6445e92b35f1b6bebf1bf" }],
   "routes": [
     { "pattern": "vault.huutri.dev", "custom_domain": true },
     { "pattern": "vault-content.huutri.dev", "custom_domain": true }

@@ -1,6 +1,6 @@
 {
   "name": "doc-vault",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Publish files to a doc-vault service, keep immutable versions, and share them from Codex.",
   "author": {
     "name": "Local developer"
@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "Doc Vault",
     "shortDescription": "Publish, version and share files in doc-vault.",
-    "longDescription": "Upload reports, plans, pages and ebooks to your doc-vault service, add new versions, restore old ones, and share an artifact by link or email.",
+    "longDescription": "Connects Codex to your doc-vault MCP server (Google sign-in through OAuth) to publish reports, plans, pages and ebooks, add versions, restore old ones, and share an artifact by link or email.",
     "developerName": "Local developer",
     "category": "Productivity",
     "capabilities": [
@@ -21,5 +21,6 @@
       "List my doc-vault artifacts."
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "mcpServers": "./.mcp.json"
 }
