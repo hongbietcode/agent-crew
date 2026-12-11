@@ -49,6 +49,23 @@ def agent_response(status, **fields):
     return json.dumps({"result": {"agent": {"agent_status": status, **fields}}})
 
 
+def clean_environment():
+    """The caller's environment without Herdr or hc identity, so no test reaches a live core."""
+    return {
+        key: value for key, value in os.environ.items()
+        if not key.startswith(("HC_", "HERDR_", "AGENT_CREW_"))
+    }
+
+
+def hostile_message(directory):
+    return (
+        "Sửa lỗi nhận task: giữ nguyên tiếng Việt và 'dấu nháy'.\n"
+        '"quoted"; $HOME; $(touch '
+        + str(directory / "must-not-exist")
+        + "); `printf injected`; \\literal & | > <"
+    )
+
+
 @unittest.skipUnless(shutil.which("jq"), "jq is required by herdr-team.sh")
 class TaskDispatchTests(unittest.TestCase):
     def setUp(self):
@@ -61,19 +78,14 @@ class TaskDispatchTests(unittest.TestCase):
         self.config_path = self.directory / "config.json"
         self.log_path = self.directory / "calls.jsonl"
         self.environment = {
-            **os.environ,
+            **clean_environment(),
             "PATH": str(self.directory) + os.pathsep + os.environ["PATH"],
             "HERDR_ENV": "1",
             "HERDR_PANE_ID": "planner:p1",
             "HERDR_TEST_CONFIG": str(self.config_path),
             "HERDR_TEST_LOG": str(self.log_path),
         }
-        self.message = (
-            "Sửa lỗi nhận task: giữ nguyên tiếng Việt và 'dấu nháy'.\n"
-            '"quoted"; $HOME; $(touch '
-            + str(self.directory / "must-not-exist")
-            + "); `printf injected`; \\literal & | > <"
-        )
+        self.message = hostile_message(self.directory)
 
     def dispatch(self, command="send", timeout=None, **overrides):
         config = {
@@ -218,6 +230,214 @@ class TaskDispatchTests(unittest.TestCase):
             for status in statuses:
                 with self.subTest(command=command, status=status):
                     result = self.dispatch(command, prompt_stdout=agent_response(status))
+                    self.assert_failed(result)
+
+
+APP_ADDRESS = "t7"
+
+# One fixture serves `hc`, `herdr-app` and `herdr`; it logs [program, *args] and
+# answers only the calls a dispatch may make.
+APP_FIXTURE = r'''
+import json
+import os
+from pathlib import Path
+import sys
+
+program = os.path.basename(sys.argv[0])
+args = sys.argv[1:]
+with open(os.environ["HERDR_TEST_LOG"], "a") as log:
+    log.write(json.dumps([program, *args]) + "\n")
+config = json.loads(Path(os.environ["HERDR_TEST_CONFIG"]).read_text())
+
+def answer(key):
+    sys.stdout.write(config.get(key + "_stdout", ""))
+    sys.stderr.write(config.get(key + "_stderr", ""))
+    sys.exit(config.get(key + "_exit", 0))
+
+if program == "hc" and args[:1] == ["ls"]:
+    answer("ls")
+if program == "hc" and args[:1] == ["get"]:
+    answer("get")
+if program == "hc" and args[:1] == ["send"]:
+    answer("send")
+if program == "hc" and args[:1] == ["read"]:
+    sys.stdout.write("Worker pane output\n")
+    sys.exit(0)
+sys.stderr.write("Unexpected call: " + repr([program, *args]) + "\n")
+sys.exit(90)
+'''
+
+
+def terminal(status, state="live"):
+    return json.dumps({
+        "address": APP_ADDRESS, "state": state,
+        "status": None if status is None else {"app": "claude-code", "state": status},
+        "labels": {"crew.team": "demo", "crew.worker": "cx"},
+    })
+
+
+def roster(*addresses):
+    return json.dumps({"terminals": [{"address": address} for address in addresses]})
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is required by herdr-team.sh")
+class AppTaskDispatchTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="herdr-team-app-test-")
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        for program in ("hc", "herdr-app", "herdr"):
+            fixture = self.directory / program
+            fixture.write_text(f"#!{sys.executable}\n" + APP_FIXTURE)
+            fixture.chmod(0o755)
+        self.config_path = self.directory / "config.json"
+        self.log_path = self.directory / "calls.jsonl"
+        self.environment = {
+            **clean_environment(),
+            "PATH": str(self.directory) + os.pathsep + os.environ["PATH"],
+            "HC_TERMINAL_ID": "t1",
+            "HERDR_TEST_CONFIG": str(self.config_path),
+            "HERDR_TEST_LOG": str(self.log_path),
+        }
+        self.message = hostile_message(self.directory)
+
+    def dispatch(self, command="send", timeout=None, environment=None, **overrides):
+        config = {
+            "ls_stdout": roster(APP_ADDRESS),
+            "get_stdout": terminal("idle"),
+            "send_stdout": json.dumps({"started": True, "status": "idle", "turn": 0}),
+            **overrides,
+        }
+        self.config_path.write_text(json.dumps(config))
+        self.log_path.write_text("")
+        arguments = ["/bin/sh", str(SCRIPT), command, "demo", "cx", self.message]
+        if timeout is not None:
+            arguments.append(str(timeout))
+        result = subprocess.run(
+            arguments,
+            env={**self.environment, **(environment or {})},
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.calls = [json.loads(line) for line in self.log_path.read_text().splitlines()]
+        self.assertFalse((self.directory / "must-not-exist").exists())
+        return result
+
+    def sends(self):
+        return [call for call in self.calls if call[:2] == ["hc", "send"]]
+
+    def assert_one_submission(self):
+        sends = self.sends()
+        self.assertEqual(len(sends), 1, self.calls)
+        self.assertEqual(
+            self.calls[0],
+            ["hc", "ls", "--label", "crew.team=demo", "--label", "crew.worker=cx", "--json"],
+        )
+        self.assertIn(["hc", "get", APP_ADDRESS, "--json"], self.calls)
+        send = sends[0]
+        self.assertEqual(send[-2], APP_ADDRESS)
+        self.assertEqual(send[-3], "--")
+        self.assertTrue(send[-1].startswith("Task from planner terminal t1 (team demo)."))
+        self.assertTrue(send[-1].endswith("\n\n" + self.message))
+        self.assertNotIn("--force", send)
+        return send
+
+    def assert_failed(self, result, submitted=True):
+        self.assertNotEqual(result.returncode, 0, result)
+        self.assertEqual(result.stdout, "", result)
+        self.assertIn("Worker pane output", result.stderr)
+        if submitted:
+            self.assert_one_submission()
+        else:
+            self.assertEqual(self.sends(), [], self.calls)
+
+    def test_tui_wins_when_both_environments_are_present(self):
+        result = self.dispatch(environment={"HERDR_ENV": "1", "HERDR_PANE_ID": "planner:p1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls[0][:3], ["herdr", "agent", "get"])
+        self.assertFalse(any(call[0] == "hc" for call in self.calls), self.calls)
+
+    def test_explicit_backend_overrides_detection(self):
+        result = self.dispatch(environment={
+            "HERDR_ENV": "1", "HERDR_PANE_ID": "planner:p1", "AGENT_CREW_BACKEND": "app",
+        })
+        self.assertEqual(result.returncode, 0, result)
+        self.assertFalse(any(call[0] == "herdr" for call in self.calls), self.calls)
+
+    def test_no_herdr_environment_is_refused(self):
+        result = self.dispatch(environment={"HC_TERMINAL_ID": ""})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AGENT_CREW_BACKEND", result.stderr)
+        self.assertEqual(self.calls, [])
+
+    def test_send_confirms_start_and_preserves_message(self):
+        for initial_status in ("idle", "done"):
+            with self.subTest(initial_status=initial_status):
+                result = self.dispatch(get_stdout=terminal(initial_status))
+                self.assertEqual(result.returncode, 0, result)
+                self.assertEqual(
+                    json.loads(result.stdout),
+                    {"started": "demo-cx", "address": APP_ADDRESS, "status": initial_status},
+                )
+                self.assertEqual(self.assert_one_submission()[2:4], ["--json", "--"])
+
+    def test_ask_waits_for_settled_turn_and_reads_output(self):
+        for status, timeout, seconds in (("idle", None, "1800"), ("done", 321, "1"), ("done", 60001, "61")):
+            with self.subTest(status=status, timeout=timeout):
+                result = self.dispatch("ask", timeout, send_stdout=json.dumps(
+                    {"started": True, "wait": {"reason": "status", "status": status}}))
+                self.assertEqual(result.returncode, 0, result)
+                self.assertEqual(result.stdout, "Worker pane output\n")
+                send = self.assert_one_submission()
+                self.assertEqual(send[2:7], ["--wait", "--timeout", seconds, "--json", "--"])
+                self.assertEqual(self.calls[-1], ["hc", "read", APP_ADDRESS, "--lines", "200"])
+
+    def test_unknown_worker_never_submits(self):
+        for command in ("send", "ask"):
+            with self.subTest(command=command):
+                result = self.dispatch(command, ls_stdout=roster())
+                self.assertEqual(result.returncode, 3, result)
+                self.assertIn("agent_not_found", result.stderr)
+                self.assertEqual(self.sends(), [])
+
+    def test_nonready_worker_never_submits(self):
+        for command in ("send", "ask"):
+            for response in (terminal("working"), terminal("blocked"), terminal("error"),
+                             terminal(None), terminal("idle", state="finished"), "", "not-json"):
+                with self.subTest(command=command, response=response):
+                    result = self.dispatch(command, get_stdout=response)
+                    self.assert_failed(result, submitted=False)
+
+    def test_preflight_failure_keeps_exit_code(self):
+        result = self.dispatch(get_exit=3, get_stdout="",
+                               get_stderr='{"error":{"kind":"not_found"}}\n')
+        self.assert_failed(result, submitted=False)
+        self.assertEqual(result.returncode, 3)
+
+    def test_send_failure_keeps_exit_code(self):
+        for command in ("send", "ask"):
+            with self.subTest(command=command):
+                result = self.dispatch(command, send_exit=9, send_stdout="",
+                                       send_stderr='{"error":{"kind":"blocked"}}\n')
+                self.assert_failed(result)
+                self.assertEqual(result.returncode, 9)
+                self.assertIn("blocked", result.stderr)
+
+    def test_unconfirmed_delivery_is_not_success(self):
+        cases = {
+            "send": ("", "not-json", "{}", json.dumps({"started": False})),
+            "ask": (
+                json.dumps({"started": True}),
+                json.dumps({"started": False, "wait": {"status": "done"}}),
+                json.dumps({"started": True, "wait": {"reason": "timeout", "status": "working"}}),
+                json.dumps({"started": True, "wait": {"reason": "status", "status": "blocked"}}),
+            ),
+        }
+        for command, responses in cases.items():
+            for response in responses:
+                with self.subTest(command=command, response=response):
+                    result = self.dispatch(command, send_stdout=response)
                     self.assert_failed(result)
 
 

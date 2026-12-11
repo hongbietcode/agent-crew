@@ -1,44 +1,56 @@
 ---
 name: agent-crew
-description: Use when this session acts as a planner that spawns, assigns tasks to, waits for, and reviews worker coding agents (Claude, Codex, OpenCode, …) running in Herdr panes.
+description: Use when this session acts as a planner that spawns, assigns tasks to, waits for, and reviews worker coding agents (Claude, Codex, OpenCode, …) running in Herdr panes, in the Herdr TUI or in Herdr.app.
 metadata:
-  version: "0.5.1"
+  version: "0.6.0"
 ---
 
 # Agent crew (Herdr planner)
 
 The current session is the **planner**. Workers are coding agents in sibling
-Herdr panes. Herdr is the only state: each worker is a Herdr agent named
-`<team>-<name>`, so `herdr agent list` is the team roster. Workers need no
-plugin, registration, or reply command; the planner pushes tasks and pulls
-their output.
+Herdr panes. Herdr is the only state, and workers need no plugin,
+registration, or reply command; the planner pushes tasks and pulls their
+output.
 
-Requires `HERDR_ENV=1` (running inside a Herdr pane) and `jq`. If the check
-fails, say so and stop.
+The helper drives either Herdr product and detects which one the planner runs in:
+
+| Backend | Planner runs in | A worker is | Roster |
+| --- | --- | --- | --- |
+| `tui` | a Herdr TUI pane (`HERDR_ENV=1`, `HERDR_PANE_ID`) | a Herdr agent named `<team>-<name>` | `herdr agent list` |
+| `app` | a Herdr.app terminal (`HC_TERMINAL_ID`) | an hc terminal labelled `crew.team=<team>`, `crew.worker=<name>` | `hc ls --label crew.team=<team>` |
+
+The TUI is checked first, because a TUI pane inside a Herdr.app terminal also
+inherits `HC_*`. Set `AGENT_CREW_BACKEND=tui|app` to choose explicitly. The
+`app` backend needs `hc` (herdr-core) and `herdr-app` on `PATH` and an open
+Herdr window. Both need `jq`. If no backend fits, say so and stop.
 
 ## Helper
 
 Resolve `scripts/herdr-team.sh` relative to this SKILL.md and run its absolute
-path. It only wraps the Herdr CLI; every command prints Herdr JSON or text.
+path. It only wraps the Herdr CLIs; every command prints JSON or text.
 
 | Command | Purpose |
 | --- | --- |
-| `spawn <team> <name> [kind] [-- args]` | Start `<team>-<name>` in the team workspace. Default kind `claude` with `--model opus --effort medium`; `codex` defaults to `-m gpt-6.1-sol -c model_reasoning_effort=medium`; other kinds: `opencode`, … (`herdr agent start --help`). Native args after `--` replace the default. |
-| `ls <team>` | Roster with live status: `idle`, `working`, `blocked`, `done`, `unknown`. |
+| `spawn <team> <name> [kind] [-- args]` | Start `<team>-<name>` in the team space. Default kind `claude` with `--model opus --effort medium`; `codex` defaults to `-m gpt-6.1-sol -c model_reasoning_effort=medium` (the `app` backend adds `--no-daemon`, which hc requires); other kinds: `opencode`, … (TUI: `herdr agent start --help`; app: an agent program on `PATH` that reports its status to herdr-core, as `claude` and `codex` do; one that does not leaves `spawn` waiting 60 s, then `agent_not_ready` with the pane kept). Native args after `--` replace the default. |
+| `ls <team>` | Roster with live status: `idle`, `working`, `blocked`, `done`, `unknown` (app: also `error`). The `app` backend adds each worker's hc `address`. |
 | `send <team> <name> '<task>'` | Submit a task and confirm the worker starts, then return without waiting for completion (parallel work). |
 | `ask <team> <name> '<task>' [ms]` | Submit, wait until it settles, print recent output. |
 | `wait <team> [ms]` | Wait until every worker settles, then print the roster. |
 | `read <team> <name> [lines]` | Read a worker's recent output. |
-| `stop <team> [name]` | Close the whole team workspace, or one worker's pane. |
+| `stop <team> [name]` | Close the whole team space, or end one worker. |
 
-Tasks are prefixed with the planner pane, the team, an instruction to verify
-the work by running it and to fix root causes rather than add workarounds, and
-a request for a closing summary (result, changed files, each check with its
-outcome, anything unverified, workarounds kept, blockers).
+Tasks are prefixed with the planner's pane or terminal, the team, an
+instruction to verify the work by running it and to fix root causes rather
+than add workarounds, and a request for a closing summary (result, changed
+files, each check with its outcome, anything unverified, workarounds kept,
+blockers).
 
-Workers never share the planner's tab. Each team gets its own Herdr workspace
-labelled `team:<team>`, filled as a 2x2 grid: at most 4 workers per tab, then
-a new tab. A stopped worker's slot is refilled first.
+Workers never share the planner's tab. Each team gets its own space (a TUI
+workspace labelled `team:<team>`, or a Herdr.app space named `team:<team>`),
+filled as a 2x2 grid: at most 4 workers per tab, then a new tab. A stopped
+worker's slot is refilled first. In Herdr.app each pane is titled
+`<team>-<name>`, and workers are started by the app, not as hc children of the
+planner, so they send no exit notes into the planner's input.
 
 ## Choose the model per task
 
@@ -98,8 +110,9 @@ corrections. Many workers on unverifiable tasks only produce more to redo.
    task acceptance criteria and the exact check that proves them (a command
    the worker runs, preferably an existing script over one written ad hoc),
    and name the existing file or pattern to extend so the worker does not
-   invent a second way. Use separate files or `herdr worktree` for parallel
-   edits to avoid conflicts.
+   invent a second way. Use separate files or a git worktree (`git worktree`,
+   or `herdr worktree` in the TUI) for parallel edits to avoid conflicts;
+   `spawn` starts the worker in the current directory.
 2. `spawn` the workers the task needs or the user asked for, choosing model
    and effort per task, then `send` each its task, or `ask` for a single
    sequential task. Confirm delivery as described below before treating a
@@ -112,7 +125,7 @@ corrections. Many workers on unverifiable tasks only produce more to redo.
    next agent copies whatever the codebase already contains. `send`
    corrections to the same worker when needed, then apply the section below.
 4. Report the combined result to the user, then `stop <team>` to close the
-   team workspace.
+   team space.
 
 ## When you correct a worker
 
@@ -137,32 +150,38 @@ CI, or skills in the report rather than applying them unasked.
 ## Confirm task delivery
 
 Use the helper's `send` or `ask` for task submission, including Codex tasks.
-Herdr's `agent prompt` submits the complete text followed by Enter; raw
-`pane send-text` only fills the input. Do not append another Enter to a
-successful submission.
+Both backends submit the complete text followed by Enter (TUI: `herdr agent
+prompt`; app: `hc send`); raw `pane send-text` only fills the input. Do not
+append another Enter to a successful submission.
 
 The helper accepts a new task only when the worker is `idle` or `done` and
 has not explicitly lost interactive readiness. A worker already `working`
 may still be on an earlier task: wait and read its result before assigning
-more work. `send` succeeds only after Herdr observes `working` after the
-submission; `ask` uses Herdr's activity gate before waiting for completion.
+more work. In the TUI, `send` succeeds only after Herdr observes `working`
+after the submission, and `ask` uses Herdr's activity gate before waiting for
+completion. In the app, `send` succeeds only when hc reports `started: true`,
+and `ask` also needs the turn it started to settle at `idle` or `done`.
 
-After a successful `send`, check its `started` agent and `status: working`,
-then `read` the worker to verify the intended task appeared as submitted or
-the worker began responding to it. Task text sitting in the input composer
-alone is not receipt. Report a task as assigned only after these checks;
-completion still needs the planner loop's result review.
+After a successful `send`, check its `started` agent and its status (TUI:
+`working`), then `read` the worker to verify the intended task appeared as
+submitted or the worker began responding to it. Task text sitting in the
+input composer alone is not receipt. Report a task as assigned only after
+these checks; completion still needs the planner loop's result review.
 
 On an error, timeout, stalled submission, or `blocked` status, inspect the
 helper's diagnostics and `read` the pane. Do not resend the task blindly.
 If the **entire intended task** is visibly still in the normal input
-composer, the worker is idle, and there is no dialog, send
-`herdr agent send-keys <team>-<name> enter` once. Then run
-`herdr agent wait <team>-<name> --until working --timeout 15000` and `read`
-again to confirm it started. If the task already completed quickly, verify
-its response instead of submitting again. If the input is incomplete or
-the UI is unclear, keep delivery unconfirmed and diagnose before sending
-more input. Dialog responses follow the approval rule below.
+composer, the worker is idle, and there is no dialog, press Enter once:
+
+| | Press Enter | Confirm it started |
+| --- | --- | --- |
+| TUI | `herdr agent send-keys <team>-<name> enter` | `herdr agent wait <team>-<name> --until working --timeout 15000` |
+| app | `hc keys <address> enter` | `hc get <address>`: status `working` or a higher `turn` |
+
+Then `read` again to confirm it started. If the task already completed
+quickly, verify its response instead of submitting again. If the input is
+incomplete or the UI is unclear, keep delivery unconfirmed and diagnose
+before sending more input. Dialog responses follow the approval rule below.
 
 ## Rules
 
@@ -172,16 +191,22 @@ more input. Dialog responses follow the approval rule below.
   is waiting. `read` it and use the user's existing authorization if it
   covers that response; otherwise ask before answering. Sending Enter to
   submit a verified task in the normal composer is not a dialog response.
-  A blocked agent rejects prompts with `agent_blocked`.
-- `spawn` keeps the pane when startup is blocked (`agent_not_ready`) and
-  closes it on other failures.
+  A blocked agent rejects prompts (TUI: `agent_blocked`; app: hc exit 9).
+  Never pass `hc send --force`: it types into the dialog.
+- `spawn` keeps the pane when startup is blocked or the agent reports no
+  status yet (`agent_not_ready`, with the dialog text in the app), and closes
+  it on other failures.
 - Shell tools usually kill commands after a few minutes. For long tasks use
   `send`, then run `wait` as a background command (or with a timeout below the
   tool limit) and poll `ls`; keep `ask` for short tasks with an explicit `ms`.
 - A timeout, killed, or stalled wait does not prove the task was lost: `read`
-  before resending.
+  before resending. In the app, `wait` also returns early when a message
+  arrives for the planner; end the tool call to receive it, then wait again.
 - If output is too long for `read`, ask the worker to write it to a temporary
   Markdown file and reply with the path.
 - Only `stop` or close panes this planner spawned.
-- For raw control use the Herdr CLI directly (`herdr agent`, `herdr pane`);
-  `herdr --skill` prints the full guide.
+- For raw control use the Herdr CLIs directly. TUI: `herdr agent`,
+  `herdr pane`, with the full guide in `herdr --skill`. App: `hc` for the
+  terminals (`hc --skill`) and `herdr-app` for what the window shows
+  (`herdr-app --skill`). `hc` terminals you start yourself stay hidden unless
+  they carry a `herdr.space=<id>` label.

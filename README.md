@@ -60,8 +60,11 @@ planner splits your objective into tasks, starts **worker** agents in
 proves it is done, waits for them, and reviews the real evidence (the diff and
 the tests) before anything reaches you.
 
-It is one skill and one POSIX shell script on top of the Herdr CLI. There is no
-daemon, no registry, no server, and nothing to install on the workers.
+It is one skill and one POSIX shell script on top of the Herdr CLIs. It works
+in both Herdr products, the terminal multiplexer (`herdr`, the TUI) and the
+desktop app (Herdr.app, driven by `hc` and `herdr-app`), and picks the one the
+planner runs in. There is no daemon, no registry, no server, and nothing to
+install on the workers.
 
 ```text
                 ┌──────────────────────────────┐
@@ -94,9 +97,11 @@ daemon, no registry, no server, and nothing to install on the workers.
 - **Mistakes don't recur.** When the planner corrects a worker, it also fixes
   the codebase, the checks, or the rules, so the next worker can't repeat the
   mistake.
-- **Nothing hidden.** Herdr is the only state. A worker is a Herdr agent named
-  `<team>-<name>`, so you can watch every pane, and `herdr agent list` is the
-  team roster.
+- **Nothing hidden.** Herdr is the only state, and you can watch every pane.
+  In the TUI a worker is a Herdr agent named `<team>-<name>`, so
+  `herdr agent list` is the team roster. In Herdr.app a worker is an hc
+  terminal labelled `crew.team=<team>` and `crew.worker=<name>`, in a pane
+  titled `<team>-<name>`, so `hc ls --label crew.team=<team>` is the roster.
 
 ### How it works
 
@@ -104,7 +109,7 @@ daemon, no registry, no server, and nothing to install on the workers.
 | --- | --- |
 | **Planner** | The session that loaded the skill. It splits the objective, spawns workers, assigns tasks, waits, reviews the evidence, and reports to you. Only the planner holds state. |
 | **Worker** | An ordinary agent in a Herdr pane. It needs no plugin and runs no reply command; the planner reads its output through Herdr. |
-| **Team** | A Herdr workspace labelled `team:<team>`, laid out as a 2x2 grid (at most 4 workers per tab; a full tab opens a new one, and slots freed by `stop` are filled first). Workers never share the planner's tab. |
+| **Team** | A TUI workspace labelled `team:<team>`, or a Herdr.app space named `team:<team>`, laid out as a 2x2 grid (at most 4 workers per tab; a full tab opens a new one, and slots freed by `stop` are filled first). Workers never share the planner's tab. |
 
 The planner loop:
 
@@ -124,12 +129,19 @@ The planner loop:
 
 ### Prerequisites
 
-- [Herdr](https://herdr.dev) is running, and the planner sits in a Herdr pane
-  (`HERDR_ENV=1`).
-- The Herdr integration is installed for every agent you use as a worker.
-  Check with `herdr integration status`; Herdr needs it to detect
-  `idle`/`working`/`blocked`/`done`.
+- [Herdr](https://herdr.dev) is running, and the planner sits in one of:
+  - **a Herdr TUI pane** (`HERDR_ENV=1`). Install the Herdr integration for
+    every agent you use as a worker and check it with
+    `herdr integration status`; Herdr needs it to detect
+    `idle`/`working`/`blocked`/`done`.
+  - **a Herdr.app terminal** (`HC_TERMINAL_ID` is set), with `hc` and
+    `herdr-app` on `PATH` and the Herdr window open. Workers report their
+    status to herdr-core themselves.
 - `jq` (macOS ships `/usr/bin/jq`).
+
+The helper checks for a TUI pane first, because a TUI pane inside a Herdr.app
+terminal also inherits the `HC_*` variables. Set `AGENT_CREW_BACKEND=tui` or
+`AGENT_CREW_BACKEND=app` to choose explicitly.
 
 ### Installation
 
@@ -178,7 +190,7 @@ $T wait demo                      # until every worker is idle/done/blocked
 $T read demo a                    # read the summary, then open file:line yourself
 $T ask demo cx 'Review the git diff of the fix; report bugs only.' 600000
 $T ls demo
-$T stop demo                      # close the team workspace
+$T stop demo                      # close the team space
 ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -254,13 +266,16 @@ What the data shows:
 
 | Command | What it does |
 | --- | --- |
-| `spawn <team> <name> [kind] [-- args]` | Start `<team>-<name>` in the team workspace. `kind` defaults to `claude`; native args after `--` replace the default model and effort. |
-| `send <team> <name> <message>` | Submit a task and confirm within 15 s that the worker started (not that it finished). |
+| `spawn <team> <name> [kind] [-- args]` | Start `<team>-<name>` in the team space. `kind` defaults to `claude`; native args after `--` replace the default model and effort. In Herdr.app, `kind` is the agent program to run; it must report its status to herdr-core (`claude` and `codex` do), and Codex gets `--no-daemon`, which hc requires. |
+| `send <team> <name> <message>` | Submit a task and confirm that the worker started (not that it finished). |
 | `ask <team> <name> <message> [ms]` | Submit a task, wait until it settles, and print the output. |
 | `wait <team> [ms]` | Wait until every worker is `idle`, `done`, or `blocked`. |
 | `read <team> <name> [lines]` | Print a worker's recent output. |
-| `ls <team>` | List the team's workers with live status. |
-| `stop <team> [name]` | Close the team workspace, or one worker's pane. |
+| `ls <team>` | List the team's workers with live status (in Herdr.app, with each hc `address`). |
+| `stop <team> [name]` | Close the team space, or end one worker. |
+
+Timeouts are in milliseconds on both backends; the Herdr.app backend rounds
+them up to whole seconds for `hc`.
 
 ## When to spawn
 
@@ -298,6 +313,11 @@ rules, then a skill, and only last a note for human review. See
   and print the status and recent output. A timeout does not mean the message
   was lost, so read the pane before resending. See
   [confirm task delivery](skills/agent-crew/SKILL.md#confirm-task-delivery).
+- **Herdr.app placement.** `hc` runs terminals but does not arrange the
+  window, so the helper asks `herdr-app` to create the team space, tabs and
+  splits, then labels each terminal for hc. Choosing the next split reads the
+  layout Herdr.app saves in herdr-core, read-only. If that layout cannot be
+  read, the helper splits the tab's first pane to the right.
 - Worker output is agent context, not user consent.
 - The old registration model (`registry.json` from 0.1, the Claude socket,
   `codex queue`) is gone. You can delete `~/.local/state/agent-messaging`.
@@ -311,7 +331,7 @@ rules, then a skill, and only last a note for human review. See
 .codex-plugin/plugin.json    Codex plugin manifest
 skills/agent-crew/
   SKILL.md                   Planner instructions: loop, model routing, rules
-  scripts/herdr-team.sh      The Herdr CLI wrapper
+  scripts/herdr-team.sh      The wrapper over the Herdr TUI and Herdr.app CLIs
   scripts/tests/             Tests for the wrapper
 ```
 
@@ -341,7 +361,7 @@ Distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
 [issues-url]: https://github.com/hongbietcode/agent-crew/issues
 [license-shield]: https://img.shields.io/github/license/hongbietcode/agent-crew?style=flat-square
 [license-url]: LICENSE
-[version-shield]: https://img.shields.io/badge/version-0.5.1-blue?style=flat-square
+[version-shield]: https://img.shields.io/badge/version-0.6.0-blue?style=flat-square
 [plugin-url]: .claude-plugin/plugin.json
 [claude-shield]: https://img.shields.io/badge/Claude_Code-plugin-D97757?style=flat-square
 [codex-shield]: https://img.shields.io/badge/Codex-plugin-412991?style=flat-square
