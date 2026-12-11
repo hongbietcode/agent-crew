@@ -1,0 +1,71 @@
+# Checks and deploys the doc-vault Worker on every push to main (merges included)
+# that touches the service or the CLI it serves at /cli/doc-vault.sh.
+# Repository secrets: CLOUDFLARE_API_TOKEN (Workers Scripts, D1 and R2 edit,
+# Zone/Workers Routes edit for huutri.dev) and CLOUDFLARE_ACCOUNT_ID.
+# Worker secrets (Google OAuth, allowlist, signing key) live in Cloudflare and
+# are not touched by a deploy.
+name: doc-vault deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - services/doc-vault/**
+      - plugins/doc-vault/**
+      - .github/workflows/doc-vault-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doc-vault-deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: services/doc-vault
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: services/doc-vault/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run typecheck
+
+      - run: pnpm test
+
+      - run: shellcheck -s sh ../../plugins/doc-vault/skills/doc-vault/scripts/doc-vault.sh
+
+      # D1 Time Travel can restore the database to this bookmark if a migration goes wrong:
+      # wrangler d1 time-travel restore doc-vault --bookmark <bookmark>
+      - name: Record D1 restore point
+        run: pnpm wrangler d1 time-travel info doc-vault
+
+      - name: Apply D1 migrations
+        run: pnpm wrangler d1 migrations apply doc-vault --remote
+
+      - name: Build and deploy
+        run: pnpm run deploy
+
+      - name: Smoke test
+        run: |
+          curl -fsS https://vault.huutri.dev/api/health | grep -q '"ok":true'
+          curl -fsS https://vault.huutri.dev/install.sh | head -n 1 | grep -q '^#!/bin/sh'
